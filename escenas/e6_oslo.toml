@@ -1,0 +1,20 @@
+nombre = "e6_oslo"
+resolucion = [800, 600]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[0, 390], [280, 285], [425, 220], [545, 145], [622, 145], [595, 210], [535, 310], [435, 440], [330, 600], [0, 600]]
+
+# La línea está por encima de la mitad inferior: el operador de la cámara ya la pixela.
+[[lineas]]
+nombre = "principal"
+inicio = [300, 268]
+fin = [505, 365]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]
+
+# Medidas deducidas de las marcas viales oficiales de Noruega (línea de aviso 9 m + 3 m y
+# separadores de 2 m + 2 m), no tomadas en el lugar. Detalle en PLAN.md, fase 3.
+# Lejos izquierda, lejos derecha, cerca derecha y cerca izquierda.
+[calibracion]
+puntos_imagen = [[351.4, 235.9], [603.6, 247.7], [480.7, 433.3], [66.1, 365.7]]
+ancho_m = 25.5
+largo_m = 36.0

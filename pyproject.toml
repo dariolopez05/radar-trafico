@@ -1,0 +1,36 @@
+[project]
+name = "radar"
+version = "0.1.0"
+description = "Radar de tráfico: cuenta vehículos, estima su velocidad y genera mapas de calor"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "opencv-python",
+    "rfdetr==1.14.3",
+    "supervision==0.34.4",
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "trackers==2.7.2",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+# PyPI instala en Windows un PyTorch sin GPU; este índice trae la versión con CUDA.
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

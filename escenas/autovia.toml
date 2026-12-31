@@ -1,0 +1,11 @@
+nombre = "autovia"
+resolucion = [1920, 1080]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[520, 250], [990, 250], [1920, 800], [1920, 1080], [0, 1080], [0, 680]]
+
+[[lineas]]
+nombre = "principal"
+inicio = [100, 600]
+fin = [1600, 600]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]
