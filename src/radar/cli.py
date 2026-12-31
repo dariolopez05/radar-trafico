@@ -191,10 +191,12 @@ def _analizar(args: argparse.Namespace) -> int:
     if args.max_fotogramas is None:
         # Va al final para que un fallo de la base de datos no oculte los resultados.
         try:
-            numero = almacen.guardar(resumen, args.video, args.escena, args.modelo)
+            numero = almacen.guardar(resumen, args.video, args.escena, args.modelo, salida)
         except sqlite3.Error as error:
             raise SystemExit(f"Error: el análisis no se ha guardado: {error}") from error
         print(f"Guardado como análisis {numero}")
+    else:
+        almacen.olvidar_video(salida)
     return 0
 
 
@@ -225,6 +227,19 @@ def _consultar(args: argparse.Namespace) -> int:
     minutos = almacen.por_minuto(elegido.id)
     for minuto in range(max(minutos, default=-1) + 1):
         print(f"  minuto {minuto + 1}: {minutos[minuto]} cruces")
+    return 0
+
+
+def _servir(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from radar.api import Carpetas, crear_app
+
+    if not Carpetas().web.is_dir():
+        print("El panel no está compilado: ejecuta «npm ci» y «npm run build» en la carpeta web")
+    print(f"Panel en http://127.0.0.1:{args.puerto} (Ctrl+C para cerrar)")
+    # Dirección fija a propósito: el panel no debe verse desde otros equipos de la red.
+    uvicorn.run(crear_app(), host="127.0.0.1", port=args.puerto, log_level="warning")
     return 0
 
 
@@ -289,6 +304,10 @@ def main() -> int:
     consultar = comandos.add_parser("consultar", help="muestra los análisis guardados")
     consultar.add_argument("numero", type=_entero_positivo, nargs="?")
     consultar.set_defaults(funcion=_consultar)
+
+    servir = comandos.add_parser("servir", help="abre el panel web en este ordenador")
+    servir.add_argument("--puerto", type=_entero_positivo, default=8000)
+    servir.set_defaults(funcion=_servir)
 
     args = parser.parse_args()
     return args.funcion(args)

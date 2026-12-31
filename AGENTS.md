@@ -4,7 +4,7 @@ Analiza vídeos de calle con cámara fija: segmenta y sigue vehículos, los cuen
 
 ## Estado
 
-Fases 0 a 4 hechas: entorno, detector, seguimiento, pixelado, exportación, escenas, conteo (305 contados frente a 302 reales en `e6_oslo.mp4`), calibración, velocidad, mapas de calor, vídeo vertical y base de datos. La velocidad está sin validar con un coche real. De la fase 5 falta la API, que no ha empezado y necesita el visto bueno del usuario. Actualiza esta sección al cerrar cada fase.
+Fases 0 a 6 hechas: entorno, detector, seguimiento, pixelado, exportación, escenas, conteo (305 contados frente a 302 reales en `e6_oslo.mp4`), calibración, velocidad, mapas de calor, vídeo vertical, base de datos, API y panel web. La velocidad está sin validar con un coche real. Actualiza esta sección al cerrar cada fase.
 
 ## Forma de trabajar
 
@@ -45,6 +45,9 @@ Fases 0 a 4 hechas: entorno, detector, seguimiento, pixelado, exportación, esce
 - Muestra siempre la velocidad como «estimada, sin validar» mientras no se compare con un coche de velocidad conocida.
 - Cada escena necesita su propia `[calibracion]`. Revísala con `python -m radar cenital`: carriles rectos, paralelos y de anchura constante.
 - No redondees las posiciones en metros antes de calcular la velocidad.
+- El panel no muestra mapas de calor: en una autovía no aportan nada (decisión del usuario). Los carriles se deducen en `carriles.py`.
+- La API no importa `radar.pipeline` al arrancar, para que el panel abra sin cargar PyTorch.
+- Panel en `web/`: `npm run build` genera `web/out`, que sirve `python -m radar servir`. Tras cambiarlo, vuelve a compilar.
 - Lee el vídeo fotograma a fotograma; no lo cargues entero en memoria.
 
 ## Privacidad

@@ -112,6 +112,18 @@ def leer_fotogramas(ruta: Path) -> Iterator[np.ndarray]:
         captura.release()
 
 
+def medir_resolucion(ruta: Path) -> tuple[int, int]:
+    """Ancho y alto con el giro de los móviles ya aplicado, que el archivo declara aparte."""
+    fotogramas = leer_fotogramas(ruta)
+    try:
+        primero = next(fotogramas, None)
+    finally:
+        fotogramas.close()
+    if primero is None:
+        raise ErrorVideo(f"El vídeo no tiene fotogramas legibles: {ruta}")
+    return primero.shape[1], primero.shape[0]
+
+
 class EscritorVideo:
     """Envía los fotogramas a FFmpeg y crea un MP4 compatible con navegadores y móviles.
 

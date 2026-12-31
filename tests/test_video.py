@@ -9,6 +9,7 @@ from radar.video import (
     EscritorVideo,
     leer_fotogramas,
     leer_info,
+    medir_resolucion,
     normalizar_video,
 )
 
@@ -118,3 +119,15 @@ def test_mismo_nombre_en_carpetas_distintas(tmp_path):
         )
         destinos.add(normalizar_video(ruta, tmp_path / "normalizados"))
     assert len(destinos) == 2
+
+
+def test_mide_los_videos_del_movil_ya_girados(tmp_path):
+    crear(tmp_path / "tumbado.mp4")
+    girado = tmp_path / "girado.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(tmp_path / "tumbado.mp4")]
+        + ["-c", "copy", str(girado)],
+        check=True,
+    )
+    assert medir_resolucion(tmp_path / "tumbado.mp4") == (64, 48)
+    assert medir_resolucion(girado) == (48, 64)

@@ -8,8 +8,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from statistics import median
+from typing import TYPE_CHECKING
 
-from radar.pipeline import Resumen
+from radar.carriles import asignar_carriles
+
+if TYPE_CHECKING:
+    # Solo para los tipos: importarlo de verdad cargaría las librerías de visión.
+    from radar.pipeline import Resumen
 
 BASE_DATOS = Path("datos/radar.db")
 
@@ -24,7 +29,8 @@ CREATE TABLE IF NOT EXISTS analisis (
     modelo TEXT NOT NULL,
     fps REAL NOT NULL,
     fotogramas INTEGER NOT NULL,
-    incompleto INTEGER NOT NULL
+    incompleto INTEGER NOT NULL,
+    salida TEXT
 );
 CREATE TABLE IF NOT EXISTS vehiculos (
     analisis_id INTEGER NOT NULL REFERENCES analisis(id) ON DELETE CASCADE,
@@ -71,8 +77,22 @@ class Analisis:
     fps: float
     fotogramas: int
     incompleto: bool
+    # None si el archivo se ha sobrescrito con otro análisis.
+    salida: str | None
     vehiculos: int
     cruces: int
+
+
+@dataclass(frozen=True)
+class CruceGuardado:
+    segundo: float
+    vehiculo: int
+    tipo: str
+    linea: str
+    sentido: str
+    # None si la escena no está calibrada o pasaron muy pocos vehículos.
+    carril: int | None
+    velocidad_kmh: float | None
 
 
 @dataclass(frozen=True)
@@ -90,6 +110,10 @@ class Almacen:
         self._ruta = ruta
         with self._conexion() as conexion:
             conexion.executescript(_ESQUEMA)
+            columnas = {fila["name"] for fila in conexion.execute("PRAGMA table_info(analisis)")}
+            if "salida" not in columnas:
+                # Bases de datos creadas antes de guardar dónde está el vídeo analizado.
+                conexion.execute("ALTER TABLE analisis ADD COLUMN salida TEXT")
 
     @contextmanager
     def _conexion(self) -> Iterator[sqlite3.Connection]:
@@ -101,16 +125,25 @@ class Almacen:
             with conexion:
                 yield conexion
 
-    def guardar(self, resumen: Resumen, video: Path, escena: Path | None, modelo: str) -> int:
-        """Añade un análisis nuevo y devuelve su número. No toca los anteriores."""
+    def guardar(
+        self,
+        resumen: "Resumen",
+        video: Path,
+        escena: Path | None,
+        modelo: str,
+        salida: Path | None = None,
+    ) -> int:
+        """Añade un análisis nuevo y devuelve su número. Conserva los datos de los anteriores."""
+        ruta_salida = salida.as_posix() if salida else None
         rangos: dict[int, tuple[int, int]] = {}
         for p in resumen.posiciones:
             primero, _ = rangos.get(p.identificador, (p.fotograma, 0))
             rangos[p.identificador] = (primero, p.fotograma)
         with self._conexion() as conexion:
+            self._olvidar(conexion, ruta_salida)
             numero = conexion.execute(
-                "INSERT INTO analisis (fecha, video, escena, modelo, fps, fotogramas, incompleto) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO analisis (fecha, video, escena, modelo, fps, fotogramas, incompleto, "
+                "salida) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     datetime.now().astimezone().isoformat(timespec="seconds"),
                     video.as_posix(),
@@ -119,6 +152,7 @@ class Almacen:
                     resumen.fps,
                     resumen.fotogramas,
                     resumen.incompleto,
+                    ruta_salida,
                 ),
             ).lastrowid
             conexion.executemany(
@@ -155,6 +189,43 @@ class Almacen:
             ).fetchall()
         return [Analisis(**{**fila, "incompleto": bool(fila["incompleto"])}) for fila in filas]
 
+    def olvidar_video(self, salida: Path) -> None:
+        """Se llama al sobrescribir un vídeo sin guardar un análisis nuevo."""
+        with self._conexion() as conexion:
+            self._olvidar(conexion, salida.as_posix())
+
+    @staticmethod
+    def _olvidar(conexion: sqlite3.Connection, salida: str | None) -> None:
+        # El archivo ya contiene otra cosa: no corresponde al análisis que lo creó.
+        conexion.execute("UPDATE analisis SET salida = NULL WHERE salida = ?", (salida,))
+
+    def cruces(self, analisis: int) -> list[CruceGuardado]:
+        """Todos los cruces por orden de llegada, cada uno con su carril."""
+        with self._conexion() as conexion:
+            anchos = conexion.execute(
+                "SELECT vehiculo_id, AVG(x_m) AS x FROM posiciones "
+                "WHERE analisis_id = ? AND x_m IS NOT NULL GROUP BY vehiculo_id",
+                (analisis,),
+            ).fetchall()
+        filas = self._cruces(analisis)
+        # Solo los que cruzan: los demás no llegan a recorrer el tramo entero.
+        cruzan = {fila["vehiculo_id"] for fila in filas}
+        carriles = asignar_carriles(
+            {a["vehiculo_id"]: a["x"] for a in anchos if a["vehiculo_id"] in cruzan}
+        )
+        return [
+            CruceGuardado(
+                segundo=f["fotograma"] / f["fps"],
+                vehiculo=f["vehiculo_id"],
+                tipo=f["tipo"],
+                linea=f["linea"],
+                sentido=f["sentido"],
+                carril=carriles.get(f["vehiculo_id"]),
+                velocidad_kmh=f["velocidad_kmh"],
+            )
+            for f in sorted(filas, key=lambda f: (f["fotograma"], f["vehiculo_id"]))
+        ]
+
     def por_sentido(self, analisis: int) -> list[Sentido]:
         grupos: dict[tuple[str, str], list[sqlite3.Row]] = {}
         for fila in self._cruces(analisis):
@@ -180,7 +251,7 @@ class Almacen:
     def _cruces(self, analisis: int) -> list[sqlite3.Row]:
         with self._conexion() as conexion:
             return conexion.execute(
-                "SELECT c.linea, c.sentido, c.fotograma, v.tipo, v.velocidad_kmh, a.fps "
+                "SELECT c.vehiculo_id, c.linea, c.sentido, c.fotograma, v.tipo, v.velocidad_kmh, a.fps "
                 "FROM cruces c JOIN analisis a ON a.id = c.analisis_id "
                 "JOIN vehiculos v ON v.analisis_id = c.analisis_id AND v.id = c.vehiculo_id "
                 "WHERE c.analisis_id = ? ORDER BY c.linea, c.sentido, c.fotograma",

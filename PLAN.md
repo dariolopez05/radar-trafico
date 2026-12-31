@@ -86,7 +86,6 @@ Ejemplo: si un coche avanza 10 m en 18 fotogramas de un vídeo a 25 fps, han pas
 | SQLite | Guardar resultados | Es un solo archivo y viene con Python. No hace falta un servidor |
 | FastAPI | Entregar los datos a la web | Sencillo y genera su propia documentación |
 | Next.js + TypeScript | Panel web | Ya tienes Node 24 y herramientas para ello |
-| shadcn/ui | Tablas, tarjetas, gráficas | Componentes accesibles que quedan en tu código |
 
 ### Calidad
 
@@ -163,11 +162,13 @@ vision_artificial/
 │   ├── almacen.py        SQLite
 │   ├── pipeline.py       Une todos los pasos
 │   ├── cli.py            Comandos
-│   └── api.py            FastAPI (fase 5)
+│   ├── carriles.py       Deduce los carriles
+│   ├── trabajos.py       Análisis en segundo plano
+│   └── api.py            FastAPI
 ├── tests/
 ├── docs/                 Imágenes del README
 ├── escenas/              Un TOML por cámara: líneas, 4 puntos, medidas
-├── web/                  Next.js (fase 6)
+├── web/                  Next.js
 └── datos/                Vídeos, modelos y resultados. Nunca va a git
 ```
 
@@ -387,18 +388,21 @@ Decisiones:
 | `cruces` | Vehículo, línea, sentido, instante |
 | `posiciones` | Vehículo, instante, posición en píxeles y metros |
 
-**Base de datos hecha en la fase 4** (`almacen.py`, comando `consultar`). Cada análisis se añade sin borrar los anteriores; las pruebas con `--max-fotogramas` no se guardan. Las tablas guardan números de fotograma, que son exactos, y los FPS para pasarlos a segundos. El «estado» se añadirá con la API, que es quien lo necesita.
+**Base de datos hecha en la fase 4** (`almacen.py`, comando `consultar`). Cada análisis se añade sin borrar los anteriores; las pruebas con `--max-fotogramas` no se guardan. Las tablas guardan números de fotograma, que son exactos, y los FPS para pasarlos a segundos. El estado y el progreso no se guardan: solo importan mientras dura el análisis.
 
 Guardar las posiciones permite corregir la calibración y recalcular velocidades sin volver a usar la GPU.
 
 | Ruta de la API | Qué devuelve |
 |---|---|
-| `POST /analisis` | Inicia el análisis de un vídeo de `datos/` |
-| `GET /analisis` | Lista de análisis |
-| `GET /analisis/{id}` | Estado, progreso y resumen |
-| `GET /analisis/{id}/cruces` | Cruces por intervalo de tiempo |
-| `GET /analisis/{id}/velocidades` | Distribución de velocidades |
-| `GET /analisis/{id}/video` y `/calor` | Archivos generados |
+| `POST /api/analisis` | Inicia el análisis de un vídeo de `datos/` |
+| `GET /api/analisis` | Lista de análisis |
+| `GET /api/analisis/{id}` | Datos del análisis y cada cruce con su instante, tipo, sentido, carril y velocidad |
+| `GET /api/analisis/{id}/cruces.csv` | Lo mismo, para Excel |
+| `GET /api/analisis/{id}/video` | Vídeo procesado |
+| `GET /api/videos` | Vídeos disponibles y las escenas que les sirven |
+| `GET /api/trabajo` y `DELETE /api/trabajo` | Progreso del análisis en marcha y cancelarlo |
+
+Las gráficas se calculan en el panel a partir de los cruces: una sola fuente evita que dos cifras no coincidan.
 
 La API solo escucha en tu ordenador. Procesa un vídeo a la vez para no agotar la GPU.
 
@@ -411,8 +415,14 @@ La API solo escucha en tu ordenador. Procesa un vídeo a la vez para no agotar l
 **Objetivo:** consultar todo sin usar la terminal.
 
 - **Lista de análisis** con su estado y progreso.
-- **Detalle:** vídeo procesado, totales, vehículos por minuto, reparto por tipo y sentido, distribución de velocidades y mapas de calor.
+- **Detalle:** vídeo procesado, totales, vehículos por minuto, reparto por tipo y sentido, tráfico por carril y distribución de velocidades.
 - **Exportar** a CSV.
+
+**Sin mapa de calor.** En una autovía solo dibuja la calzada, porque todos pasan por ella. Lo sustituye el reparto por carril, que se deduce de las posiciones en metros. El mapa sigue en la terminal con `--calor` y puede servir en cruces o rotondas.
+
+**Sin shadcn/ui.** Con los controles del navegador y gráficas propias basta, con menos dependencias.
+
+El panel se compila como archivos sueltos y lo sirve Python: Node solo hace falta para modificarlo.
 
 **Terminada cuando:** puedes lanzar un análisis y entender el resultado solo desde el navegador, también en el móvil.
 
@@ -441,8 +451,6 @@ Son ayudas para mí mientras desarrollo. El programa no depende de ellas.
 | Herramienta | Tipo | Cuándo |
 |---|---|---|
 | context7 | MCP | Consultar documentación actual antes de usar una librería |
-| shadcn | MCP y skill | Componentes del panel (fase 6) |
-| nextjs-devtools | MCP | Diagnóstico de Next.js (fase 6) |
 | Navegador integrado | MCP | Probar el panel de verdad (fase 6) |
 | `dataviz` | Skill | Antes de diseñar las gráficas (fase 6) |
 | `frontend-design` | Skill | Diseño del panel (fase 6) |

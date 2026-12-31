@@ -81,3 +81,22 @@ def test_un_analisis_vacio_se_puede_guardar(almacen):
     numero = almacen.guardar(Resumen(fotogramas=10, fps=25), Path("v.mp4"), None, "medium")
     assert almacen.por_sentido(numero) == []
     assert almacen.por_minuto(numero) == {}
+
+
+def test_actualiza_las_bases_de_datos_antiguas(almacen, tmp_path):
+    ruta = tmp_path / "nueva" / "radar.db"
+    almacen.guardar(resumen(), Path("v.mp4"), None, "medium")
+    with closing(sqlite3.connect(ruta)) as conexion:
+        conexion.execute("ALTER TABLE analisis DROP COLUMN salida")
+        conexion.commit()
+    (antiguo,) = Almacen(ruta).listar()
+    assert (antiguo.cruces, antiguo.salida) == (3, None)
+
+
+def test_un_video_sobrescrito_deja_de_ser_del_analisis_anterior(almacen):
+    for _ in range(2):
+        almacen.guardar(resumen(), Path("v.mp4"), None, "medium", Path("s.mp4"))
+    almacen.guardar(resumen(), Path("v.mp4"), None, "medium")
+    assert [a.salida for a in almacen.listar()] == [None, "s.mp4", None]
+    almacen.olvidar_video(Path("s.mp4"))
+    assert [a.salida for a in almacen.listar()] == [None] * 3

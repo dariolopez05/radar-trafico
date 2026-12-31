@@ -1,10 +1,10 @@
 # Radar de tráfico
 
-Analiza vídeos de tráfico grabados con cámara fija: sigue cada vehículo, los cuenta por sentido y tipo, estima su velocidad y dibuja mapas de calor. Funciona en un ordenador propio, sin enviar vídeos a ningún servicio. No lee matrículas ni reconoce personas, y pixela por defecto las zonas donde podrían verse.
+Analiza vídeos de tráfico grabados con cámara fija: sigue cada vehículo, los cuenta por sentido y tipo, estima su velocidad y muestra los resultados en un panel web local. Funciona en un ordenador propio, sin enviar vídeos a ningún servicio. No lee matrículas ni reconoce personas, y pixela por defecto las zonas donde podrían verse.
 
 ![Vídeo analizado](docs/analizado.jpg)
 
-![Mapa de paso](docs/calor_paso.jpg)
+![Panel web](docs/panel.jpg)
 
 ## Cómo funciona
 
@@ -12,7 +12,7 @@ Analiza vídeos de tráfico grabados con cámara fija: sigue cada vehículo, los
 2. **Seguir:** ByteTrack mantiene su número de un fotograma a otro.
 3. **Contar:** suma un vehículo cuando su apoyo en la calzada cruza una línea.
 4. **Medir:** una calibración convierte píxeles en metros y una recta ajustada al último segundo da los km/h.
-5. **Mostrar y guardar:** vídeo horizontal y vertical, dos mapas de calor y una base de datos SQLite.
+5. **Mostrar y guardar:** vídeo horizontal y vertical, base de datos SQLite, API y panel web con el tráfico por carril, por minuto y por velocidad. Los mapas de calor son opcionales.
 
 ## Resultados medidos
 
@@ -45,6 +45,20 @@ uv run python -m radar consultar 1
 ```
 
 `escena` abre una ventana para marcar la calzada y la línea. Para medir la velocidad hay que añadir a mano el bloque `[calibracion]`; [escenas/e6_oslo.toml](escenas/e6_oslo.toml) sirve de ejemplo.
+
+### Panel web
+
+Se compila una vez, con Node 24, y después lo sirve Python en `http://127.0.0.1:8000`. Solo se abre desde el propio ordenador.
+
+```text
+cd web
+npm ci
+npm run build
+cd ..
+uv run python -m radar servir
+```
+
+La documentación de la API está en `http://127.0.0.1:8000/docs`. Los vídeos se copian en `datos/videos`.
 
 ## Fuentes
 
