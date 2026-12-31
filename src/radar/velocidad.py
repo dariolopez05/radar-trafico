@@ -51,6 +51,16 @@ class EstimadorVelocidad:
         return {identificador: median(v) for identificador, v in self._medidas.items()}
 
 
+def perfil_velocidad(recorrido: np.ndarray) -> list[float | None]:
+    """Los km/h en cada posición, con el mismo cálculo que durante el análisis.
+
+    Cada fila es (segundo, x, y), con las posiciones en metros y por orden de tiempo.
+    """
+    segundos = recorrido[:, 0]
+    inicios = np.searchsorted(segundos, segundos - VENTANA_S - 1e-6)
+    return [_ajustar(recorrido[inicio : i + 1]) for i, inicio in enumerate(inicios)]
+
+
 def _ajustar(recorrido: np.ndarray) -> float | None:
     """Ajusta una recta a las posiciones; su pendiente son los metros por segundo."""
     tiempo, posiciones = recorrido[:, 0], recorrido[:, 1:]

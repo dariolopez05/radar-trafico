@@ -1,0 +1,11 @@
+nombre = "e39_fidjane"
+resolucion = [1024, 576]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[200, 185], [300, 192], [1024, 335], [1024, 576], [545, 576], [330, 260]]
+
+[[lineas]]
+nombre = "principal"
+inicio = [375, 350]
+fin = [790, 275]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]

@@ -1,0 +1,11 @@
+nombre = "e39_forus"
+resolucion = [800, 450]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[115, 108], [180, 104], [800, 225], [800, 450], [345, 450], [150, 180]]
+
+[[lineas]]
+nombre = "principal"
+inicio = [195, 252]
+fin = [700, 190]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]

@@ -1,6 +1,6 @@
 # Radar de tráfico con visión artificial: plan
 
-**Estado:** fases 0 a 4 hechas (la velocidad, sin validar con un coche real), y de la 5, la base de datos. La API espera tu visto bueno.
+**Estado:** fases 0 a 7 hechas. La velocidad sigue sin validar con un coche real.
 **Fecha:** 31 de diciembre de 2026
 
 ## 1. Qué vamos a construir
@@ -21,7 +21,7 @@ El reel de referencia se queda en colorear los coches. Nosotros llegamos a ese p
 - Leer matrículas o identificar a personas.
 - Multar o dar velocidades con valor legal.
 - Cámara en movimiento (dashcam). La medición de velocidad depende de que la cámara no se mueva.
-- Vídeo en directo y detección de casi-choques. Son ampliaciones posibles (sección 10).
+- Detección de casi-choques. Es una ampliación posible (sección 10).
 
 ## 2. Cómo funciona, explicado paso a paso
 
@@ -86,6 +86,8 @@ Ejemplo: si un coche avanza 10 m en 18 fotogramas de un vídeo a 25 fps, han pas
 | SQLite | Guardar resultados | Es un solo archivo y viene con Python. No hace falta un servidor |
 | FastAPI | Entregar los datos a la web | Sencillo y genera su propia documentación |
 | Next.js + TypeScript | Panel web | Ya tienes Node 24 y herramientas para ello |
+| shadcn/ui + Tailwind | Controles, tarjetas, tablas y ventanas del panel | El código de cada pieza queda en el proyecto y se puede cambiar. Funciona con teclado y lector de pantalla |
+| Recharts | Gráficas | Es la librería que usa shadcn/ui |
 
 ### Calidad
 
@@ -164,9 +166,11 @@ vision_artificial/
 │   ├── cli.py            Comandos
 │   ├── carriles.py       Deduce los carriles
 │   ├── trabajos.py       Análisis en segundo plano
+│   ├── directo.py        Cámara pública en directo
 │   └── api.py            FastAPI
 ├── tests/
 ├── docs/                 Imágenes del README
+├── camaras.toml          Cámaras en directo permitidas, con su licencia
 ├── escenas/              Un TOML por cámara: líneas, 4 puntos, medidas
 ├── web/                  Next.js
 └── datos/                Vídeos, modelos y resultados. Nunca va a git
@@ -420,13 +424,54 @@ La API solo escucha en tu ordenador. Procesa un vídeo a la vez para no agotar l
 
 **Sin mapa de calor.** En una autovía solo dibuja la calzada, porque todos pasan por ella. Lo sustituye el reparto por carril, que se deduce de las posiciones en metros. El mapa sigue en la terminal con `--calor` y puede servir en cruces o rotondas.
 
-**Sin shadcn/ui.** Con los controles del navegador y gráficas propias basta, con menos dependencias.
-
 El panel se compila como archivos sueltos y lo sirve Python: Node solo hace falta para modificarlo.
 
 **Terminada cuando:** puedes lanzar un análisis y entender el resultado solo desde el navegador, también en el móvil.
 
 **Aprenderás:** cómo se conectan una web y un programa de Python.
+
+### Fase 7. Ficha por vehículo, panel nuevo y directo
+
+**Objetivo:** saber más de cada vehículo y ver una autovía en tiempo real.
+
+- **Ficha:** tipo, sentido, carril y cambio de carril; velocidad habitual, mínima y máxima y su gráfica a lo largo del tramo; cuándo se le ve, metros medidos y segundos con el de delante. Se abre al pulsar el vehículo en el vídeo, en la calzada o en la tabla.
+- **Seguimientos dudosos:** si un vehículo salta más de lo físicamente posible, la ficha lo avisa y no se da por bueno un cambio de carril.
+- **Explicación de la velocidad:** una ventana cuenta el método, el margen y la cuenta real del vehículo elegido.
+- **Cómo circula el tráfico:** por carril y en total, vehículos por hora, vehículos por km, velocidad que no supera el 85 %, cuántos pasan del límite (y del límite más el 10 % de margen), metros con el de delante y porcentaje de pesados. Sin calibración solo salen los que no dependen de la velocidad. El límite es `limite_kmh` en la escena.
+- **Panel con shadcn/ui:** tabla con filtros y orden, reproductor propio y gráficas. Sustituye a la decisión anterior de no usarlo, a petición del usuario.
+- **Avisos en el directo** (`avisos.py`): vehículo parado, en sentido contrario o circulando por el arcén, y atasco. Se detallan más abajo.
+- **Directo:** E6 Sandstuveien (Oslo), la misma cámara del vídeo de prueba, y otras cinco noruegas sin calibrar: cuentan, pero no miden la velocidad. Solo se abren las cámaras de `camaras.toml`, de una en una; `nota` avisa en el panel de lo que falta por comprobar.
+- **Rediseño del panel**, a petición del usuario: lista de cámaras y vídeos a la izquierda, cifras principales en una franja, vídeo junto a la comparación por sentido, y carriles, vehículos y gráficas en pestañas. La interfaz es neutra: el azul y el naranja quedan solo para los dos sentidos.
+
+**Cómo funciona el directo.** FFmpeg lee la emisión y entrega 12,5 imágenes por segundo, la mitad de las de la cámara, porque la GPU no llega a todas. Cada una pasa por la misma cadena que un vídeo y se envía al panel, sin pixelar por decisión del usuario: solo se ve en su ordenador. Las zonas que ya pixela el operador de la cámara siguen así. No se guarda nada en el disco. Si la GPU no da abasto, se salta imágenes en vez de acumular retraso; cada una conserva su número real para que el seguimiento y la velocidad sigan siendo correctos, y el panel avisa. Si la emisión se corta, reintenta cinco veces; si nadie mira durante un minuto, se para. El directo y los análisis no pueden coincidir porque comparten la GPU.
+
+**Cómo se decide cada aviso.** Todo sale de las posiciones en metros, solo en el tramo calibrado:
+
+| Aviso | Cuándo salta |
+|---|---|
+| Parado | Se mueve menos de 1 m en 5 segundos y no hay atasco en su sentido |
+| Sentido contrario | Retrocede más de 8 m respecto a su carril, de forma continua y durante al menos 1 segundo. Un salto del seguimiento no cuenta |
+| Arcén | Pasa 1 segundo entero fuera de los carriles. Pisar la línea no cuenta |
+| Atasco | Al menos 4 vehículos de un sentido, con mediana por debajo de 30 km/h, durante 10 segundos. Termina al pasar de 40 km/h |
+
+El sentido de cada carril y los arcenes se indican en la escena (`carriles_se_acercan` y `arcenes_m`); sin ellos, esos avisos no se vigilan. Lo que ya estaba parado al abrir el directo no se avisa: no se distingue de una señal o una sombra. Los avisos no se guardan.
+
+**Terminada cuando:** contar a 12,5 imágenes por segundo da casi lo mismo que a 25 y el directo mantiene ese ritmo.
+
+**Resultado:**
+
+| Prueba | Resultado |
+|---|---|
+| `e6_oslo.mp4` a 12,5 imágenes por segundo | 304 vehículos frente a 305; diferencia de velocidad mediana de 0,1 km/h |
+| Capacidad del equipo | 18 imágenes por segundo, por encima de las 12,5 necesarias |
+| Saltando imágenes, primeros 75 segundos de Oslo (78 vehículos) | A 7,3 por segundo, 77; a 6,25, 74; a 5, 55. Por debajo de 6 no es fiable |
+| Directo de noche, 90 segundos con la carretera seca, comparado a ojo | 94 de 94, sin duplicados |
+
+**Cámaras añadidas (31 de diciembre, de noche, menos de un minuto cada una):** Furuset marca vehículos en 66 de las 95 imágenes con movimiento grande y cuenta; Forus, en ninguna de 39, porque la imagen llega muy comprimida y ya pixelada. En Karlshus, Fidjane e Ingedal no cruzó ningún vehículo marcado: hay que repetirlas de día.
+
+**Sin comprobar:** lluvia, niebla, sesiones de varias horas y los cuatro avisos con incidentes reales: solo se han probado con trayectorias inventadas.
+
+**Aprenderás:** qué cambia al pasar de un archivo a una emisión que no termina.
 
 ## 7. Comandos previstos
 
@@ -476,7 +521,8 @@ No hacen falta Supabase, Neon, Vercel ni Stripe: todo funciona en tu ordenador. 
 Grabar la vía pública puede implicar tratar datos personales, porque aparecen personas y matrículas. Por eso:
 
 - `--sin-pixelar` lo desactiva solo para pruebas internas; ese vídeo no se publica.
-- El pixelado está activado por defecto desde la fase 1. Es aproximado y puede fallar: **revisa el vídeo antes de publicarlo**.
+- El directo se muestra sin pixelar y no se guarda. No se publican capturas suyas.
+- El pixelado de los vídeos está activado por defecto desde la fase 1. Es aproximado y puede fallar: **revisa el vídeo antes de publicarlo**.
 - No guardamos matrículas, caras ni recortes de vehículos.
 - Los vídeos no se suben a ningún servicio.
 - No usamos imágenes de las cámaras del Ayuntamiento: está prohibido grabarlas.

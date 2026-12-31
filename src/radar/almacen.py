@@ -10,13 +10,21 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING
 
-from radar.carriles import asignar_carriles
+import numpy as np
+
+from radar.carriles import carril_de, separar_carriles
+from radar.velocidad import perfil_velocidad
 
 if TYPE_CHECKING:
     # Solo para los tipos: importarlo de verdad cargaría las librerías de visión.
     from radar.pipeline import Resumen
 
 BASE_DATOS = Path("datos/radar.db")
+# Menos que esto a lo ancho es temblor de la caja o circular pegado a la línea.
+CAMBIO_MINIMO_M = 2.0
+# Nadie se mueve a más de 288 km/h: es el seguimiento, que salta entre las partes de un vehículo
+# largo o entre dos vehículos juntos.
+SALTO_MAXIMO_M_S = 80.0
 
 # Los instantes se guardan como número de fotograma, que es exacto; dividido entre los FPS del
 # análisis da los segundos.
@@ -85,14 +93,49 @@ class Analisis:
 
 @dataclass(frozen=True)
 class CruceGuardado:
+    """El paso de un vehículo por una línea, con todo lo que se sabe de él.
+
+    Los datos en metros, el carril y la velocidad son None si la escena no está calibrada o si
+    no hay medidas suficientes.
+    """
+
     segundo: float
     vehiculo: int
     tipo: str
     linea: str
     sentido: str
-    # None si la escena no está calibrada o pasaron muy pocos vehículos.
+    # Al salir del tramo medido. `carril_inicial` solo cambia si ha pasado de uno a otro.
     carril: int | None
+    carril_inicial: int | None
     velocidad_kmh: float | None
+    velocidad_minima: float | None
+    velocidad_maxima: float | None
+    # Metros recorridos dentro del tramo calibrado, el único donde se mide.
+    recorrido_m: float | None
+    aparece: float
+    desaparece: float
+    # Segundos desde que cruzó el anterior por el mismo carril y sentido.
+    separacion_s: float | None
+    # El seguimiento dio un salto imposible: sus medidas pueden mezclar dos vehículos.
+    dudoso: bool
+
+
+@dataclass(frozen=True)
+class PuntoRecorrido:
+    segundo: float
+    # Píxeles del vídeo donde el vehículo apoya en la calzada.
+    x: float
+    y: float
+    # Metros desde el comienzo del tramo medido.
+    distancia_m: float | None
+    velocidad_kmh: float | None
+
+
+@dataclass(frozen=True)
+class Situacion:
+    vehiculo: int
+    x: float
+    y: float
 
 
 @dataclass(frozen=True)
@@ -200,31 +243,93 @@ class Almacen:
         conexion.execute("UPDATE analisis SET salida = NULL WHERE salida = ?", (salida,))
 
     def cruces(self, analisis: int) -> list[CruceGuardado]:
-        """Todos los cruces por orden de llegada, cada uno con su carril."""
-        with self._conexion() as conexion:
-            anchos = conexion.execute(
-                "SELECT vehiculo_id, AVG(x_m) AS x FROM posiciones "
-                "WHERE analisis_id = ? AND x_m IS NOT NULL GROUP BY vehiculo_id",
-                (analisis,),
-            ).fetchall()
-        filas = self._cruces(analisis)
+        """Todos los cruces por orden de llegada."""
+        filas = sorted(self._cruces(analisis), key=lambda f: (f["fotograma"], f["vehiculo_id"]))
         # Solo los que cruzan: los demás no llegan a recorrer el tramo entero.
         cruzan = {fila["vehiculo_id"] for fila in filas}
-        carriles = asignar_carriles(
-            {a["vehiculo_id"]: a["x"] for a in anchos if a["vehiculo_id"] in cruzan}
-        )
-        return [
-            CruceGuardado(
-                segundo=f["fotograma"] / f["fps"],
-                vehiculo=f["vehiculo_id"],
-                tipo=f["tipo"],
-                linea=f["linea"],
-                sentido=f["sentido"],
-                carril=carriles.get(f["vehiculo_id"]),
-                velocidad_kmh=f["velocidad_kmh"],
+        medidos: dict[int, list[tuple[float, float, float]]] = {}
+        with self._conexion() as conexion:
+            for p in conexion.execute(
+                "SELECT p.vehiculo_id, p.fotograma / a.fps AS segundo, p.x_m, p.y_m "
+                "FROM posiciones p JOIN analisis a ON a.id = p.analisis_id "
+                "WHERE p.analisis_id = ? AND p.x_m IS NOT NULL "
+                "ORDER BY p.vehiculo_id, p.fotograma",
+                (analisis,),
+            ):
+                if p["vehiculo_id"] in cruzan:
+                    medidos.setdefault(p["vehiculo_id"], []).append(
+                        (p["segundo"], p["x_m"], p["y_m"])
+                    )
+        recorridos = {i: np.array(puntos) for i, puntos in medidos.items()}
+        limites = separar_carriles([r[:, 1].mean() for r in recorridos.values()])
+        resumenes = {i: _resumir(r, limites) for i, r in recorridos.items()}
+
+        anteriores: dict[tuple[str, str, int], float] = {}
+        cruces = []
+        for f in filas:
+            resumen = resumenes.get(f["vehiculo_id"], _SIN_MEDIDAS)
+            segundo = f["fotograma"] / f["fps"]
+            separacion = None
+            if resumen.carril is not None:
+                via = (f["linea"], f["sentido"], resumen.carril)
+                if via in anteriores:
+                    separacion = segundo - anteriores[via]
+                anteriores[via] = segundo
+            cruces.append(
+                CruceGuardado(
+                    segundo=segundo,
+                    vehiculo=f["vehiculo_id"],
+                    tipo=f["tipo"],
+                    linea=f["linea"],
+                    sentido=f["sentido"],
+                    carril=resumen.carril,
+                    carril_inicial=resumen.carril_inicial,
+                    velocidad_kmh=f["velocidad_kmh"],
+                    velocidad_minima=resumen.minima,
+                    velocidad_maxima=resumen.maxima,
+                    recorrido_m=resumen.recorrido_m,
+                    aparece=f["primer_fotograma"] / f["fps"],
+                    desaparece=f["ultimo_fotograma"] / f["fps"],
+                    separacion_s=separacion,
+                    dudoso=resumen.dudoso,
+                )
             )
-            for f in sorted(filas, key=lambda f: (f["fotograma"], f["vehiculo_id"]))
+        return cruces
+
+    def recorrido(self, analisis: int, vehiculo: int) -> list[PuntoRecorrido]:
+        """Por dónde pasó un vehículo y a qué velocidad iba en cada instante."""
+        with self._conexion() as conexion:
+            filas = conexion.execute(
+                "SELECT p.fotograma / a.fps AS segundo, p.x, p.y, p.x_m, p.y_m "
+                "FROM posiciones p JOIN analisis a ON a.id = p.analisis_id "
+                "WHERE p.analisis_id = ? AND p.vehiculo_id = ? ORDER BY p.fotograma",
+                (analisis, vehiculo),
+            ).fetchall()
+        medidos = np.array(
+            [(f["segundo"], f["x_m"], f["y_m"]) for f in filas if f["x_m"] is not None]
+        ).reshape(-1, 3)
+        velocidades = iter(perfil_velocidad(medidos))
+        return [
+            PuntoRecorrido(
+                segundo=f["segundo"],
+                x=f["x"],
+                y=f["y"],
+                distancia_m=f["y_m"],
+                velocidad_kmh=next(velocidades) if f["x_m"] is not None else None,
+            )
+            for f in filas
         ]
+
+    def situacion(self, analisis: int, segundo: float) -> list[Situacion]:
+        """Dónde está cada vehículo en un instante del vídeo."""
+        with self._conexion() as conexion:
+            filas = conexion.execute(
+                "SELECT p.vehiculo_id, p.x, p.y FROM posiciones p "
+                "JOIN analisis a ON a.id = p.analisis_id "
+                "WHERE p.analisis_id = ? AND p.fotograma = CAST(? * a.fps + 0.001 AS INTEGER)",
+                (analisis, segundo),
+            ).fetchall()
+        return [Situacion(f["vehiculo_id"], f["x"], f["y"]) for f in filas]
 
     def por_sentido(self, analisis: int) -> list[Sentido]:
         grupos: dict[tuple[str, str], list[sqlite3.Row]] = {}
@@ -251,9 +356,46 @@ class Almacen:
     def _cruces(self, analisis: int) -> list[sqlite3.Row]:
         with self._conexion() as conexion:
             return conexion.execute(
-                "SELECT c.vehiculo_id, c.linea, c.sentido, c.fotograma, v.tipo, v.velocidad_kmh, a.fps "
+                "SELECT c.vehiculo_id, c.linea, c.sentido, c.fotograma, v.tipo, v.velocidad_kmh, "
+                "v.primer_fotograma, v.ultimo_fotograma, a.fps "
                 "FROM cruces c JOIN analisis a ON a.id = c.analisis_id "
                 "JOIN vehiculos v ON v.analisis_id = c.analisis_id AND v.id = c.vehiculo_id "
                 "WHERE c.analisis_id = ? ORDER BY c.linea, c.sentido, c.fotograma",
                 (analisis,),
             ).fetchall()
+
+
+@dataclass(frozen=True)
+class _Medidas:
+    carril: int | None = None
+    carril_inicial: int | None = None
+    minima: float | None = None
+    maxima: float | None = None
+    recorrido_m: float | None = None
+    dudoso: bool = False
+
+
+_SIN_MEDIDAS = _Medidas()
+
+
+def _resumir(recorrido: np.ndarray, limites: list[float] | None) -> _Medidas:
+    pasos = np.diff(recorrido, axis=0)
+    dudoso = bool((np.hypot(pasos[:, 1], pasos[:, 2]) > SALTO_MAXIMO_M_S * pasos[:, 0]).any())
+    carril = inicial = None
+    if limites is not None:
+        carril = inicial = carril_de(recorrido[:, 1].mean(), limites)
+        tercio = max(1, len(recorrido) // 3)
+        x_inicio = float(np.median(recorrido[:tercio, 1]))
+        x_fin = float(np.median(recorrido[-tercio:, 1]))
+        # Quien circula pegado a la línea la pisa sin cambiar de carril.
+        if not dudoso and abs(x_fin - x_inicio) >= CAMBIO_MINIMO_M:
+            inicial, carril = carril_de(x_inicio, limites), carril_de(x_fin, limites)
+    velocidades = [v for v in perfil_velocidad(recorrido) if v is not None]
+    return _Medidas(
+        carril=carril,
+        carril_inicial=inicial,
+        minima=min(velocidades, default=None),
+        maxima=max(velocidades, default=None),
+        recorrido_m=float(np.hypot(*(recorrido[-1, 1:] - recorrido[0, 1:]))),
+        dudoso=dudoso,
+    )

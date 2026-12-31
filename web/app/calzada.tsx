@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
-import { cantidad, contar, kmh, mayuscula, mediana, reloj, velocidades, type Cruce } from "./datos";
+import { useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { cn } from "@/lib/utils";
+import { COLORES, contar, kmh, LARGOS, mayuscula, mediana, reloj, velocidades, type Cruce } from "./datos";
 
 type Via = { nombre: string; sentido: string; cruces: Cruce[] };
 
-const LARGOS = new Set(["camión", "autobús"]);
+const COLUMNAS = "grid grid-cols-[150px_minmax(0,1fr)]";
 
 /** Una vía por carril. Si la escena no está calibrada, una por sentido. */
 function separarVias(cruces: Cruce[]): Via[] {
@@ -23,43 +24,48 @@ function separarVias(cruces: Cruce[]): Via[] {
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
 }
 
-function describir(c: Cruce) {
-  return `${reloj(c.segundo)}, ${c.tipo}${c.velocidad_kmh === null ? "" : `, ${kmh(c.velocidad_kmh)}`}`;
-}
+const describir = (c: Cruce) =>
+  `${c.tipo} ${c.vehiculo}, ${reloj(c.segundo)}` +
+  (c.velocidad_kmh === null ? "" : `, ${kmh(c.velocidad_kmh)}`);
 
-export function Calzada({
-  cruces,
-  duracion,
-  instante,
-  alElegir,
-}: {
-  cruces: Cruce[];
+type Comun = {
+  sentidos: string[];
   duracion: number;
   instante: number | null;
-  alElegir: ((segundo: number) => void) | null;
-}) {
+  elegido: Cruce | null;
+  alElegir: (cruce: Cruce) => void;
+};
+
+export function Calzada({ cruces, ...resto }: Omit<Comun, "sentidos"> & { cruces: Cruce[] }) {
+  // En orden alfabético, como en el resto del panel: el color de cada sentido es siempre el mismo.
+  const comun = { ...resto, sentidos: [...new Set(cruces.map((c) => c.sentido))].sort() };
+  const { duracion } = comun;
   const vias = separarVias(cruces);
   const paso = duracion > 1200 ? 300 : duracion > 150 ? 60 : 10;
   const marcas = Array.from({ length: Math.floor(duracion / paso) + 1 }, (_, i) => i * paso);
-  const posicion = (s: number) => `${Math.min(100, (s / duracion) * 100)}%`;
 
   return (
-    <div className="calzada-marco" tabIndex={-1}>
-      <div className="calzada">
+    <div className="overflow-x-auto pb-1">
+      <div className="min-w-[640px] pt-6 pr-1">
         {vias.map((via, i) => (
           <Fila
             key={via.nombre}
             via={via}
-            mediana={via.sentido !== vias[i - 1]?.sentido && i > 0}
-            duracion={duracion}
-            instante={instante}
-            alElegir={alElegir}
+            separada={i > 0 && via.sentido !== vias[i - 1]!.sentido}
+            {...comun}
           />
         ))}
-        <div className="calzada-eje" aria-hidden>
-          <div>
-            {marcas.map((s) => (
-              <span key={s} style={{ left: posicion(s) }}>
+        <div className={COLUMNAS} aria-hidden>
+          <div className="relative col-start-2 h-6 text-xs text-muted-foreground">
+            {marcas.map((s, i) => (
+              <span
+                key={s}
+                className={cn(
+                  "absolute top-1.5",
+                  i > 0 && (s > duracion - paso / 4 ? "-translate-x-full" : "-translate-x-1/2"),
+                )}
+                style={{ left: `${Math.min(100, (s / duracion) * 100)}%` }}
+              >
                 {reloj(s)}
               </span>
             ))}
@@ -72,102 +78,93 @@ export function Calzada({
 
 function Fila({
   via,
-  mediana: conMediana,
+  separada,
+  sentidos,
   duracion,
   instante,
+  elegido,
   alElegir,
-}: {
-  via: Via;
-  mediana: boolean;
-  duracion: number;
-  instante: number | null;
-  alElegir: ((segundo: number) => void) | null;
-}) {
-  const [activo, setActivo] = useState<number | null>(null);
-  const elegido = activo === null ? undefined : via.cruces[activo];
+}: Comun & { via: Via; separada: boolean }) {
+  const [activo, setActivo] = useState<Cruce | null>(null);
   const izquierda = (s: number) => `${(s / duracion) * 100}%`;
+  const habitual = mediana(velocidades(via.cruces));
+  const suyo = via.cruces.find((c) => c === elegido) ?? null;
 
   // Se busca el más cercano al puntero: acertar en un trazo de 5 px sería difícil.
-  function acercar(e: PointerEvent<HTMLDivElement>) {
+  function masCercano(e: MouseEvent<HTMLDivElement>) {
     const caja = e.currentTarget.getBoundingClientRect();
     const segundo = ((e.clientX - caja.left) / caja.width) * duracion;
-    let mejor = 0;
-    via.cruces.forEach((c, i) => {
-      if (Math.abs(c.segundo - segundo) < Math.abs(via.cruces[mejor]!.segundo - segundo)) mejor = i;
-    });
-    setActivo(mejor);
-    return via.cruces[mejor]!;
+    return via.cruces.reduce((a, b) =>
+      Math.abs(b.segundo - segundo) < Math.abs(a.segundo - segundo) ? b : a,
+    );
   }
 
   function teclear(e: KeyboardEvent) {
     const ultimo = via.cruces.length - 1;
-    const actual = activo ?? 0;
+    const actual = via.cruces.indexOf(activo ?? suyo ?? via.cruces[0]!);
     const destino = {
       ArrowRight: Math.min(ultimo, actual + 1),
       ArrowLeft: Math.max(0, actual - 1),
       Home: 0,
       End: ultimo,
     }[e.key];
-    if (destino !== undefined) setActivo(destino);
-    else if ((e.key === "Enter" || e.key === " ") && elegido) alElegir?.(elegido.segundo);
+    if (destino !== undefined) setActivo(via.cruces[destino]!);
+    else if (e.key === "Enter" || e.key === " ") alElegir(via.cruces[actual]!);
     else return;
     e.preventDefault();
   }
 
-  const habitual = mediana(velocidades(via.cruces));
-  const nota = `${via.nombre}, ${via.sentido}`;
+  const senalado = activo ?? suyo ?? via.cruces[0]!;
   return (
-    <div className={conMediana ? "fila fila-mediana" : "fila"}>
-      <div className="fila-datos">
-        <strong>{mayuscula(via.nombre)}</strong>
-        {via.nombre !== via.sentido && <span>{via.sentido}</span>}
+    <div className={cn(COLUMNAS, "items-center py-1", separada && "mt-3")}>
+      <div className="flex flex-col justify-center pr-3 text-xs leading-snug text-muted-foreground">
+        <strong className="text-sm text-foreground">{mayuscula(via.nombre)}</strong>
         <span>
-          {via.cruces.length} {via.cruces.length === 1 ? "vehículo" : "vehículos"}
+          {via.nombre === via.sentido
+            ? `${via.cruces.length} ${via.cruces.length === 1 ? "vehículo" : "vehículos"}`
+            : mayuscula(via.sentido)}
           {habitual !== null && `, ${kmh(habitual)}`}
         </span>
       </div>
       <div
         className="via"
+        style={{ "--tono": COLORES[sentidos.indexOf(via.sentido) % COLORES.length] } as CSSProperties}
         role="slider"
         tabIndex={0}
-        aria-label={`Vehículos de ${nota}`}
+        aria-label={`Vehículos de ${via.nombre}, ${via.sentido}`}
         aria-valuemin={1}
         aria-valuemax={via.cruces.length}
-        aria-valuenow={(activo ?? 0) + 1}
-        aria-valuetext={describir(via.cruces[activo ?? 0]!)}
-        onPointerMove={acercar}
+        aria-valuenow={via.cruces.indexOf(senalado) + 1}
+        aria-valuetext={describir(senalado)}
+        onPointerMove={(e) => setActivo(masCercano(e))}
         onPointerLeave={() => setActivo(null)}
-        onClick={(e) => alElegir?.(acercar(e as unknown as PointerEvent<HTMLDivElement>).segundo)}
-        onFocus={(e) => e.currentTarget.matches(":focus-visible") && setActivo(activo ?? 0)}
+        onClick={(e) => alElegir(masCercano(e))}
         onBlur={() => setActivo(null)}
         onKeyDown={teclear}
       >
-        {via.cruces.map((c, i) => (
+        {via.cruces.map((c) => (
           <i
             key={`${c.vehiculo}-${c.segundo}`}
             className={LARGOS.has(c.tipo) ? "largo" : undefined}
-            data-activo={i === activo || undefined}
+            data-activo={c === activo || undefined}
+            data-elegido={c === suyo || undefined}
             style={{ left: izquierda(c.segundo) }}
           />
         ))}
         {instante !== null && <b style={{ left: izquierda(Math.min(instante, duracion)) }} />}
-        {elegido && (
+        {activo && (
           <div
-            className="aviso"
-            data-lado={elegido.segundo > duracion / 2 ? "izquierda" : "derecha"}
-            style={{ left: izquierda(elegido.segundo) }}
+            className={cn(
+              "pointer-events-none absolute bottom-[calc(100%-10px)] z-10 rounded-md border bg-popover px-2.5 py-1.5 text-sm whitespace-nowrap shadow-md",
+              activo.segundo > duracion / 2 && "-translate-x-full",
+            )}
+            style={{ left: izquierda(activo.segundo) }}
           >
-            {elegido.velocidad_kmh !== null && <strong>{kmh(elegido.velocidad_kmh)} </strong>}
-            {elegido.tipo} en {reloj(elegido.segundo)}
+            {activo.velocidad_kmh !== null && <strong>{kmh(activo.velocidad_kmh)} </strong>}
+            {activo.tipo} {activo.vehiculo}, {reloj(activo.segundo)}
           </div>
         )}
       </div>
     </div>
   );
-}
-
-export function resumenTipos(cruces: Cruce[]) {
-  return contar(cruces, (c) => c.tipo)
-    .map(([tipo, n]) => cantidad(n, tipo))
-    .join(", ");
 }

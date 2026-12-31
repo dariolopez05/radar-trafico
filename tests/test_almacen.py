@@ -3,9 +3,10 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from radar.almacen import Almacen
+from radar.almacen import Almacen, _resumir
 from radar.conteo import Cruce
 from radar.pipeline import Posicion, Resumen
 
@@ -100,3 +101,59 @@ def test_un_video_sobrescrito_deja_de_ser_del_analisis_anterior(almacen):
     assert [a.salida for a in almacen.listar()] == [None, "s.mp4", None]
     almacen.olvidar_video(Path("s.mp4"))
     assert [a.salida for a in almacen.listar()] == [None] * 3
+
+
+def test_ficha_de_cada_vehiculo(almacen):
+    fps, ids = 25, range(12)
+    posiciones, cruces = [], []
+    for i in ids:
+        for n in range(50):
+            x = 5.0 if i % 2 else 9.0
+            if i == 3:
+                x += 4 * n / 49  # Cambia de carril a mitad del tramo.
+            # 20 m/s son 72 km/h.
+            metros = (x, 20 * n / fps)
+            posiciones.append(Posicion(i * 50 + n, i, (float(n), 1.0), metros))
+        cruces.append(Cruce(i * 50 + 25, i, "principal", "sube"))
+    numero = almacen.guardar(
+        Resumen(
+            fotogramas=600,
+            fps=fps,
+            tipo_por_id=dict.fromkeys(ids, "coche"),
+            velocidad_por_id=dict.fromkeys(ids, 72.0),
+            cruces=cruces,
+            posiciones=posiciones,
+        ),
+        Path("v.mp4"),
+        None,
+        "medium",
+    )
+    fichas = almacen.cruces(numero)
+    assert (fichas[0].carril_inicial, fichas[0].carril) == (2, 2)
+    assert (fichas[3].carril_inicial, fichas[3].carril) == (1, 2)
+    normal = fichas[5]
+    assert normal.velocidad_minima == pytest.approx(72, abs=0.1)
+    assert normal.velocidad_maxima == pytest.approx(72, abs=0.1)
+    assert normal.recorrido_m == pytest.approx(20 * 49 / fps)
+    assert (normal.aparece, normal.desaparece) == (10, 11.96)
+    # Por el carril 1 pasó antes el 1; el 3 ya había cambiado al 2.
+    assert normal.separacion_s == pytest.approx(8)
+    assert fichas[0].separacion_s is None
+
+    puntos = almacen.recorrido(numero, 5)
+    assert len(puntos) == 50
+    assert puntos[3].velocidad_kmh is None
+    assert puntos[-1].velocidad_kmh == pytest.approx(72, abs=0.1)
+    assert [s.vehiculo for s in almacen.situacion(numero, 10.0)] == [5]
+
+
+def test_un_salto_del_seguimiento_no_es_un_cambio_de_carril():
+    limites = [7.0]
+    tiempo = np.arange(50) / 25
+    x = np.linspace(5, 9, 50)
+    normal = _resumir(np.column_stack([tiempo, x, tiempo * 20]), limites)
+    assert (normal.carril_inicial, normal.carril, normal.dudoso) == (1, 2, False)
+    x = np.where(tiempo < 1, 5.0, 9.0)
+    saltado = _resumir(np.column_stack([tiempo, x, tiempo * 20]), limites)
+    assert saltado.dudoso
+    assert saltado.carril_inicial == saltado.carril

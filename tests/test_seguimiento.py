@@ -56,3 +56,15 @@ def test_doble_deteccion_cuenta_como_un_vehiculo():
     for i in range(10):
         resultado = seguidor.actualizar(detecciones((i * 5, COCHE, 0.8), (i * 5 + 2, CAMION, 0.6)))
     assert len(resultado) == 1
+
+
+def test_con_el_tiempo_real_aguanta_los_saltos_de_imagenes():
+    def ids_al_final(con_tiempo):
+        seguidor = Seguidor(fps=12.5)
+        for i in [0, 1, 2, 3, 4, 5, 8, 11, 14, 17, 20]:
+            segundo = i / 12.5 if con_tiempo else None
+            seguidos = seguidor.actualizar(detecciones((i * 60, COCHE, 0.8)), segundo)
+        return seguidos.tracker_id.tolist()
+
+    assert ids_al_final(con_tiempo=True) == [0]
+    assert ids_al_final(con_tiempo=False) == []

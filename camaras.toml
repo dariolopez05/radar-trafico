@@ -1,0 +1,61 @@
+# Cámaras públicas para el directo. Antes de añadir una, comprueba que su licencia permite
+# procesar y mostrar el vídeo, y anótala en FUENTES.md.
+
+[[camaras]]
+id = "e6_oslo"
+nombre = "E6 Sandstuveien, Oslo"
+url = "https://kamera.vegvesen.no/public/0329031_1/manifest.m3u8"
+escena = "e6_oslo"
+autor = "Statens vegvesen"
+licencia = "NLOD 2.0"
+enlace = "https://data.norge.no/nlod/en/2.0"
+
+[[camaras]]
+id = "e39_forus"
+nombre = "E39 Forus, Stavanger"
+url = "https://kamera.vegvesen.no/public/1129024_2/manifest.m3u8"
+escena = "e39_forus"
+nota = "De noche no sirve: la imagen llega muy comprimida y ya pixelada, y no se detectan los vehículos. Falta probarla de día."
+autor = "Statens vegvesen"
+licencia = "NLOD 2.0"
+enlace = "https://data.norge.no/nlod/en/2.0"
+
+[[camaras]]
+id = "e6_karlshus"
+nombre = "E6 Karlshus, Råde"
+url = "https://kamera.vegvesen.no/public/0129003_1/manifest.m3u8"
+escena = "e6_karlshus"
+nota = "Sin calibrar y sin comprobar: en la prueba, de noche y con poco tráfico, no cruzó ningún vehículo marcado."
+autor = "Statens vegvesen"
+licencia = "NLOD 2.0"
+enlace = "https://data.norge.no/nlod/en/2.0"
+
+[[camaras]]
+id = "e6_furuset"
+nombre = "E6 Furuset, Oslo"
+url = "https://kamera.vegvesen.no/public/0329004_1/manifest.m3u8"
+escena = "e6_furuset"
+nota = "Sin calibrar: cuenta, pero no mide la velocidad. De noche se le escapa algún vehículo; el conteo no se ha comparado a ojo."
+autor = "Statens vegvesen"
+licencia = "NLOD 2.0"
+enlace = "https://data.norge.no/nlod/en/2.0"
+
+[[camaras]]
+id = "e39_fidjane"
+nombre = "E39 Fidjane, Kristiansand"
+url = "https://kamera.vegvesen.no/public/1029002_1/manifest.m3u8"
+escena = "e39_fidjane"
+nota = "Sin calibrar y sin comprobar: en la prueba, de noche y con poco tráfico, no cruzó ningún vehículo marcado."
+autor = "Statens vegvesen"
+licencia = "NLOD 2.0"
+enlace = "https://data.norge.no/nlod/en/2.0"
+
+[[camaras]]
+id = "e6_ingedal"
+nombre = "E6 Ingedal, Sarpsborg"
+url = "https://kamera.vegvesen.no/public/3001013_1/manifest.m3u8"
+escena = "e6_ingedal"
+nota = "Sin calibrar y sin comprobar: en la prueba, de noche y con poco tráfico, no cruzó ningún vehículo marcado."
+autor = "Statens vegvesen"
+licencia = "NLOD 2.0"
+enlace = "https://data.norge.no/nlod/en/2.0"

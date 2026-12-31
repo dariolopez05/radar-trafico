@@ -77,6 +77,8 @@ def _escena(args: argparse.Namespace) -> int:
         # Se lee antes de abrirlo para que un archivo dañado no haga perder los puntos marcados.
         anterior = cargar_escena(salida) if salida.exists() else None
         escena = elegir_puntos(fotograma, salida.stem)
+        if anterior:
+            escena = replace(escena, limite_kmh=anterior.limite_kmh)
         if anterior and anterior.resolucion == escena.resolucion:
             escena = replace(escena, calibracion=anterior.calibracion)
         guardar_escena(escena, salida)
@@ -239,7 +241,14 @@ def _servir(args: argparse.Namespace) -> int:
         print("El panel no está compilado: ejecuta «npm ci» y «npm run build» en la carpeta web")
     print(f"Panel en http://127.0.0.1:{args.puerto} (Ctrl+C para cerrar)")
     # Dirección fija a propósito: el panel no debe verse desde otros equipos de la red.
-    uvicorn.run(crear_app(), host="127.0.0.1", port=args.puerto, log_level="warning")
+    uvicorn.run(
+        crear_app(),
+        host="127.0.0.1",
+        port=args.puerto,
+        log_level="warning",
+        # El vídeo en directo no termina nunca: sin límite, Ctrl+C esperaría para siempre.
+        timeout_graceful_shutdown=3,
+    )
     return 0
 
 

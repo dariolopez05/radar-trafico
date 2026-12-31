@@ -23,11 +23,15 @@ class Seguidor:
         )
         self._votos: dict[int, dict[int, float]] = defaultdict(lambda: defaultdict(float))
 
-    def actualizar(self, vehiculos: sv.Detections) -> sv.Detections:
-        """Devuelve solo los vehículos confirmados, con su ID y su tipo más votado."""
+    def actualizar(self, vehiculos: sv.Detections, segundo: float | None = None) -> sv.Detections:
+        """Devuelve solo los vehículos confirmados, con su ID y su tipo más votado.
+
+        `segundo` hace falta si se saltan fotogramas: sin él, el seguidor supone que todos llegan
+        al mismo ritmo, busca cada vehículo donde ya no está y lo pierde.
+        """
         # El modelo puede ver un mismo vehículo como coche y camión a la vez.
         unicos = vehiculos.with_nms(threshold=0.7, class_agnostic=True)
-        seguidos = self._seguidor.update(unicos)
+        seguidos = self._seguidor.update(unicos, timestamp=segundo)
         # -1 significa que la librería aún no está segura de que sea un vehículo real.
         seguidos = seguidos[seguidos.tracker_id != -1]
         seguidos.class_id = np.array(

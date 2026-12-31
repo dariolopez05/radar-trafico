@@ -17,10 +17,70 @@ export type Cruce = {
   linea: string;
   sentido: string;
   carril: number | null;
+  carril_inicial: number | null;
+  velocidad_kmh: number | null;
+  velocidad_minima: number | null;
+  velocidad_maxima: number | null;
+  recorrido_m: number | null;
+  aparece: number;
+  desaparece: number;
+  separacion_s: number | null;
+  dudoso: boolean;
+};
+
+export type Punto = {
+  segundo: number;
+  x: number;
+  y: number;
+  distancia_m: number | null;
   velocidad_kmh: number | null;
 };
 
-export type Detalle = { analisis: Analisis; cruces: Cruce[] };
+export type Camara = {
+  id: string;
+  nombre: string;
+  escena: string;
+  nota: string;
+  autor: string;
+  licencia: string;
+  enlace: string;
+};
+
+export type Aviso = {
+  numero: number;
+  tipo: "parado" | "sentido_contrario" | "arcen" | "atasco";
+  vehiculo: number | null;
+  clase: string | null;
+  carril: number | null;
+  en_arcen: boolean;
+  sentido: string | null;
+  hora: string;
+  segundos: number;
+  activo: boolean;
+};
+
+export type Directo = {
+  camara: string;
+  estado: "conectando" | "en_directo" | "reconectando" | "parado" | "error";
+  error: string | null;
+  segundos: number;
+  fps: number;
+  totales: Record<string, number>;
+  vehiculos: {
+    vehiculo: number;
+    tipo: string;
+    sentido: string;
+    linea: string;
+    hora: string;
+    carril: number | null;
+    velocidad_kmh: number | null;
+    separacion_s: number | null;
+  }[];
+  avisos: Aviso[];
+  vigilados: Aviso["tipo"][];
+};
+
+export type Detalle = { analisis: Analisis; cruces: Cruce[]; limite_kmh: number | null };
 
 export type Trabajo = {
   video: string;
@@ -73,7 +133,7 @@ export function reloj(segundos: number): string {
 }
 
 export function duracion(segundos: number): string {
-  if (segundos < 90) return `${Math.round(segundos)} segundos`;
+  if (segundos < 90) return `${Math.round(segundos)} segundo${Math.round(segundos) === 1 ? "" : "s"}`;
   const minutos = segundos / 60;
   return `${minutos.toLocaleString("es-ES", { maximumFractionDigits: 1 })} minutos`;
 }
@@ -84,10 +144,12 @@ const PLURAL: Record<string, string> = {
   autobús: "autobuses",
   moto: "motos",
   bicicleta: "bicicletas",
+  vehículo: "vehículos",
 };
 
-export const cantidad = (n: number, tipo: string) =>
-  `${n} ${n === 1 ? tipo : (PLURAL[tipo] ?? tipo)}`;
+export const plural = (tipo: string) => PLURAL[tipo] ?? tipo;
+
+export const cantidad = (n: number, tipo: string) => `${n} ${n === 1 ? tipo : plural(tipo)}`;
 
 export function contar<T>(lista: T[], clave: (e: T) => string): [string, number][] {
   const cuenta = new Map<string, number>();
@@ -98,3 +160,43 @@ export function contar<T>(lista: T[], clave: (e: T) => string): [string, number]
 export const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 export const archivo = (ruta: string) => ruta.split(/[\\/]/).pop() ?? ruta;
+
+// Por debajo de dos segundos no suele dar tiempo a reaccionar si el de delante frena.
+export const SEPARACION_CORTA_S = 2;
+
+export const decimal = (valor: number, cifras = 1) =>
+  valor.toLocaleString("es-ES", { minimumFractionDigits: cifras, maximumFractionDigits: cifras });
+
+/** El mismo color para cada sentido en todo el panel. */
+export const COLORES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"];
+
+export const LARGOS = new Set(["camión", "autobús"]);
+
+/** El valor que no superan `parte` de cada uno (0,85 = 85 de cada 100). */
+export function percentil(valores: number[], parte: number): number | null {
+  if (valores.length === 0) return null;
+  const orden = [...valores].sort((a, b) => a - b);
+  const lugar = (orden.length - 1) * parte;
+  const abajo = Math.floor(lugar);
+  const siguiente = orden[Math.min(abajo + 1, orden.length - 1)]!;
+  return orden[abajo]! + (siguiente - orden[abajo]!) * (lugar - abajo);
+}
+
+/** Metros hasta el vehículo anterior del mismo carril, a la velocidad del que va detrás. */
+export const distanciaAlDelante = (c: Cruce) =>
+  c.separacion_s === null || c.velocidad_kmh === null || c.dudoso
+    ? null
+    : (c.separacion_s * c.velocidad_kmh) / 3.6;
+
+/** El nombre de la cámara que grabó el vídeo o, si no es de ninguna conocida, el del archivo. */
+export function nombreLugar(analisis: Analisis, camaras: Camara[]): string {
+  const sinExtension = (ruta: string) => archivo(ruta).replace(/\.[^.]+$/, "");
+  const escena = analisis.escena && sinExtension(analisis.escena);
+  return (
+    camaras.find((c) => c.escena === escena)?.nombre ??
+    mayuscula(sinExtension(analisis.video).replaceAll("_", " "))
+  );
+}
+
+export const entero = (valor: number) =>
+  Math.round(valor).toLocaleString("es-ES", { useGrouping: "always" });

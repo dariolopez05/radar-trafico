@@ -112,6 +112,18 @@ def leer_fotogramas(ruta: Path) -> Iterator[np.ndarray]:
         captura.release()
 
 
+def medir_emision(url: str) -> tuple[int, int]:
+    """Ancho y alto de una emisión en directo."""
+    salida = _ejecutar(
+        ["ffprobe", "-v", "error", "-rw_timeout", "15000000", "-select_streams", "v:0"]
+        + ["-show_entries", "stream=width,height", "-of", "json", url]
+    )
+    pistas = json.loads(salida).get("streams", [])
+    if not pistas or not pistas[0].get("width"):
+        raise ErrorVideo("La cámara no está emitiendo vídeo")
+    return int(pistas[0]["width"]), int(pistas[0]["height"])
+
+
 def medir_resolucion(ruta: Path) -> tuple[int, int]:
     """Ancho y alto con el giro de los móviles ya aplicado, que el archivo declara aparte."""
     fotogramas = leer_fotogramas(ruta)

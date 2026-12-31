@@ -1,7 +1,12 @@
 import numpy as np
 import pytest
 
-from radar.carriles import asignar_carriles
+from radar.carriles import carril_de, separar_carriles
+
+
+def asignar_carriles(posiciones):
+    limites = separar_carriles(posiciones.values())
+    return {} if limites is None else {i: carril_de(x, limites) for i, x in posiciones.items()}
 
 
 def trafico(*carriles, semilla=0):
@@ -34,3 +39,9 @@ def test_un_solo_carril():
 def test_con_pocos_vehiculos_no_se_inventa_carriles():
     assert asignar_carriles(trafico((8, 4), (12, 4))) == {}
     assert asignar_carriles({}) == {}
+
+
+def test_con_poco_trafico_uno_suelto_no_es_un_carril():
+    posiciones = dict(enumerate([5.0] * 6 + [9.0] * 6)) | {50: 7.0}
+    assert set(asignar_carriles(posiciones).values()) == {1, 2}
+    assert asignar_carriles({i: 5.0 * i for i in range(12)}) == {}

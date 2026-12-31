@@ -4,7 +4,7 @@ Analiza vídeos de calle con cámara fija: segmenta y sigue vehículos, los cuen
 
 ## Estado
 
-Fases 0 a 6 hechas: entorno, detector, seguimiento, pixelado, exportación, escenas, conteo (305 contados frente a 302 reales en `e6_oslo.mp4`), calibración, velocidad, mapas de calor, vídeo vertical, base de datos, API y panel web. La velocidad está sin validar con un coche real. Actualiza esta sección al cerrar cada fase.
+Fases 0 a 7 hechas: entorno, detector, seguimiento, pixelado, exportación, escenas, conteo (305 contados frente a 302 reales en `e6_oslo.mp4`), calibración, velocidad, mapas de calor, vídeo vertical, base de datos, API, panel web con ficha por vehículo, y cámara en directo con avisos. La velocidad está sin validar con un coche real. Actualiza esta sección al cerrar cada fase.
 
 ## Forma de trabajar
 
@@ -39,7 +39,7 @@ Fases 0 a 6 hechas: entorno, detector, seguimiento, pixelado, exportación, esce
 - Límite conocido: un vehículo con remolque puede contar como dos o tres.
 - Al cambiar detector, seguimiento o conteo, repite la comparación con `datos/referencias/e6_oslo.json`.
 - `Contador.actualizar` se llama en todos los fotogramas, también sin vehículos.
-- Orden fijo: detectar, seguir, filtrar inmóviles, limitar a la zona, contar, medir, acumular calor, pixelar y dibujar. Nada se guarda ni exporta antes de pixelar, salvo con `--sin-pixelar`, que es solo para pruebas internas del usuario.
+- Orden fijo: detectar, seguir, filtrar inmóviles, limitar a la zona, contar, medir, acumular calor, pixelar y dibujar. Nada se guarda ni exporta antes de pixelar, salvo con `--sin-pixelar`, que es solo para pruebas internas del usuario. No publiques capturas del directo.
 - Al cambiar detector, seguimiento o pixelado, revisa el vídeo de prueba: ID que nacen o mueren en mitad de la calzada, y recortes de vehículos cercanos.
 - Calcula el tiempo con el índice real del fotograma, nunca con el número de detecciones.
 - Muestra siempre la velocidad como «estimada, sin validar» mientras no se compare con un coche de velocidad conocida.
@@ -47,6 +47,18 @@ Fases 0 a 6 hechas: entorno, detector, seguimiento, pixelado, exportación, esce
 - No redondees las posiciones en metros antes de calcular la velocidad.
 - El panel no muestra mapas de calor: en una autovía no aportan nada (decisión del usuario). Los carriles se deducen en `carriles.py`.
 - La API no importa `radar.pipeline` al arrancar, para que el panel abra sin cargar PyTorch.
+- `Analizador` (`pipeline.py`) es la cadena común de vídeos y directo: cámbiala ahí, no en cada uno.
+- El directo solo abre cámaras de `camaras.toml`, no guarda imágenes, se muestra sin pixelar (decisión del usuario) y no coincide con un análisis: comparten la GPU. Va a 12,5 imágenes por segundo; si la GPU no llega, se salta imágenes y conserva su número real.
+- Si se mueve la cámara de Oslo, hay que recalibrar su escena y medir otra vez `limites_carriles_m`.
+- Las cámaras nuevas de `camaras.toml` llevan `nota` con lo que falta por comprobar: quítala solo tras comparar el conteo a ojo.
+- Al probar emisiones públicas, conecta de una en una: Caltrans responde 403 tras una ráfaga de conexiones simultáneas.
+- Diseño del panel: interfaz neutra, IBM Plex Sans, azul y naranja solo para los sentidos, rojo solo para avisos.
+- Un vehículo `dudoso` dio un salto imposible en el seguimiento: no saques conclusiones de su carril.
+- Los avisos del directo están en `avisos.py`. Al cambiar sus umbrales, el tráfico normal de `e6_oslo.mp4` debe seguir dando cero avisos. No los presentes como válidos para emergencias.
+- `arcenes_m` se mide por el apoyo de la caja, que cae más a la derecha que el centro real del vehículo.
+- `limite_kmh` de la escena es opcional: ponlo solo con una fuente oficial. Los excesos se muestran siempre junto a los que superan también el margen del 10 %.
+- `explicacion.tsx` cuenta en la web cómo se calcula la velocidad: si cambia `velocidad.py` o el margen, actualízala.
+- El panel usa shadcn/ui (base `base-nova`, sobre Base UI: `render`, no `asChild`). Los componentes están en `web/components/ui`.
 - Panel en `web/`: `npm run build` genera `web/out`, que sirve `python -m radar servir`. Tras cambiarlo, vuelve a compilar.
 - Lee el vídeo fotograma a fotograma; no lo cargues entero en memoria.
 

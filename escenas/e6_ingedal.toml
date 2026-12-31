@@ -1,0 +1,11 @@
+nombre = "e6_ingedal"
+resolucion = [1024, 576]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[0, 335], [760, 150], [800, 165], [620, 576], [0, 576]]
+
+[[lineas]]
+nombre = "principal"
+inicio = [330, 255]
+fin = [780, 330]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]

@@ -1,0 +1,11 @@
+nombre = "e6_furuset"
+resolucion = [1024, 576]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[215, 75], [400, 62], [1024, 195], [1024, 576], [420, 576], [215, 110]]
+
+[[lineas]]
+nombre = "principal"
+inicio = [290, 310]
+fin = [880, 155]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]

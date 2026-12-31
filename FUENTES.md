@@ -10,7 +10,9 @@ Los archivos están en `datos/`, que no se sube a git.
 | `videos/autovia.mp4` | [Pexels 4261446](https://www.pexels.com/video/a-double-lane-highway-for-road-travelers-4261446/), versión 1080p a 25 fps | Jozef Papp | [Pexels](https://www.pexels.com/license/) | Vídeo de desarrollo, fase 1 |
 | `videos/e6_oslo.mp4` | Cámara en directo [E6 Sandstuveien](https://kamera.atlas.vegvesen.no/api/images/0329031_1) (`0329031_1`), 800x600 a 25 fps, 5 minutos grabados el 31 de diciembre de 2026 a las 13:09 | Statens vegvesen | [NLOD 2.0](https://data.norge.no/nlod/en/2.0) | Validar el conteo, fase 2 |
 
-Al publicar algo hecho con el vídeo de Oslo: «Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Statens vegvesen», con enlace a la licencia y a la fuente, e indicando que se ha modificado.
+La misma cámara se analiza en directo desde el panel (`camaras.toml`), sin guardar imágenes. Se muestra sin pixelar, solo en el propio ordenador: no publiques capturas.
+
+Al publicar algo hecho con esa cámara: «Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Statens vegvesen», con enlace a la licencia y a la fuente, e indicando que se ha modificado.
 
 ## Cámaras públicas comprobadas
 
@@ -23,6 +25,24 @@ Al publicar algo hecho con el vídeo de Oslo: «Contains data under the Norwegia
 | National Highways (Reino Unido) | [Exige licencia](https://nationalhighways.co.uk/roads-and-travel/live-travel-updates/traffic-cameracctv-services/standard-terms-and-conditions/) | No usar |
 
 Consultado el 31 de diciembre de 2026.
+
+### Candidatas para grabar vídeos de prueba
+
+Ninguna se ha grabado. Las noruegas llevan la licencia NLOD y las californianas, las condiciones de Caltrans.
+
+| Cámara | Imagen | Para qué sirve |
+|---|---|---|
+| E6 Furuset, Oslo (`0329004_1`) | 1024x576 a 25 fps | Más carriles y tráfico denso. Ya funciona en directo |
+| E6 Karlshus, Råde (`0129003_1`) | 1024x576 a 25 fps | Recta larga, buena para calibrar |
+| E6 Ingedal, Sarpsborg (`3001013_1`) | 1024x576 a 25 fps | Recta larga, buena para calibrar |
+| E39 Fidjane, Kristiansand (`1029002_1`) | 1024x576 a 25 fps | Vista cercana en curva |
+| E39 Forus, Stavanger (`1129024_2`) | 800x450 a 25 fps | Solo de día: de noche no se detectan los vehículos |
+| I-80 Green Valley Road, California | 720x480 a 30 fps | Lluvia y tráfico denso |
+| I-880 The Alameda, California | 1280x720 a 20 fps | De día, más resolución |
+| US-101 Balboa Boulevard, California | 1280x720 a 15 fps | Calzada mojada, vista de frente |
+
+El servidor de Caltrans respondió 403 tras abrir varias cámaras a la vez y seguía así en el último intento del día. No hay que insistir ni sortear el bloqueo: probar otro día, de una en una.
+
 
 ## Datos usados para calibrar
 

@@ -1,5 +1,5 @@
-import "@fontsource-variable/overpass";
-import "./estilos.css";
+import "@fontsource-variable/ibm-plex-sans";
+import "./globals.css";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 

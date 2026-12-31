@@ -121,3 +121,43 @@ def test_explica_que_falla_en_la_calibracion(tmp_path, original, cambio, mensaje
     assert original in CALIBRADA
     with pytest.raises(ErrorEscena, match=mensaje):
         cargar(tmp_path, CALIBRADA.replace(original, cambio, 1))
+
+
+def test_los_limites_de_carril_se_conservan_y_se_comprueban(tmp_path):
+    con = CALIBRADA + "limites_carriles_m = [3.5, 5]\n"
+    escena = cargar(tmp_path, con)
+    assert escena.calibracion.limites_carriles_m == (3.5, 5.0)
+    guardar_escena(escena, tmp_path / "copia.toml")
+    assert cargar_escena(tmp_path / "copia.toml") == escena
+    for malo in ("[5, 3.5]", "[3, 3]", '["a"]', "3"):
+        with pytest.raises(ErrorEscena, match="limites_carriles_m"):
+            cargar(tmp_path, CALIBRADA + f"limites_carriles_m = {malo}\n")
+
+
+def test_el_limite_de_velocidad_se_conserva_y_se_comprueba(tmp_path):
+    escena = cargar(tmp_path, "limite_kmh = 80\n" + VALIDA)
+    assert escena.limite_kmh == 80
+    guardar_escena(escena, tmp_path / "copia.toml")
+    assert cargar_escena(tmp_path / "copia.toml") == escena
+    for malo in ("0", "-50", "true", "80.5", '"80"'):
+        with pytest.raises(ErrorEscena, match="limite_kmh"):
+            cargar(tmp_path, f"limite_kmh = {malo}\n" + VALIDA)
+
+
+def test_el_sentido_de_los_carriles_y_los_arcenes_se_conservan_y_se_comprueban(tmp_path):
+    oslo = Path("escenas/e6_oslo.toml").read_text(encoding="utf-8")
+    escena = cargar(tmp_path, oslo)
+    assert escena.calibracion.carriles_se_acercan == (True, True, False, False)
+    assert escena.calibracion.arcenes_m == (6.0, 22.6)
+    guardar_escena(escena, tmp_path / "copia.toml")
+    assert cargar_escena(tmp_path / "copia.toml") == escena
+    for original, cambio, mensaje in (
+        ("[true, true, false, false]", "[true, false]", "necesita 4 valores"),
+        ("[true, true, false, false]", "[1, 1, 0, 0]", "true o false"),
+        ("limites_carriles_m = [9.8, 14.8, 18.4]", "", "necesita también"),
+        ("[6.0, 22.6]", "[22.6, 6.0]", "menor a mayor"),
+        ("[6.0, 22.6]", "[6.0]", "dos números"),
+    ):
+        assert original in oslo
+        with pytest.raises(ErrorEscena, match=mensaje):
+            cargar(tmp_path, oslo.replace(original, cambio))

@@ -36,6 +36,14 @@ class Calibracion:
     puntos_imagen: tuple[tuple[float, float], ...]
     ancho_m: float
     largo_m: float
+    # Metros, desde la izquierda, donde acaba cada carril. Sin ellos se deducen del tráfico.
+    limites_carriles_m: tuple[float, ...] | None = None
+    # Uno por carril: si su tráfico viene hacia la cámara. Hace falta para avisar de quien va en
+    # sentido contrario y de los atascos.
+    carriles_se_acercan: tuple[bool, ...] | None = None
+    # Metros donde acaba el arcén izquierdo y empieza el derecho, medidos como los carriles: por
+    # donde apoya la caja del vehículo, no por la línea pintada.
+    arcenes_m: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +54,8 @@ class Escena:
     lineas: tuple[Linea, ...]
     # Sin ella se cuenta, pero no se mide la velocidad.
     calibracion: Calibracion | None = None
+    # El límite de velocidad de la vía, si se conoce.
+    limite_kmh: int | None = None
 
     def comprobar_resolucion(self, resolucion: tuple[int, int]) -> None:
         """Los puntos están en píxeles: con otra resolución caerían en otro sitio."""
@@ -107,6 +117,7 @@ def guardar_escena(escena: Escena, ruta: Path) -> None:
     partes = [
         f"nombre = {texto(escena.nombre)}",
         f"resolucion = [{escena.resolucion[0]}, {escena.resolucion[1]}]",
+        *([f"limite_kmh = {escena.limite_kmh}"] if escena.limite_kmh else []),
         "# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.",
         f"zona = [{puntos(escena.zona)}]",
     ]
@@ -130,12 +141,20 @@ def guardar_escena(escena: Escena, ruta: Path) -> None:
             f"ancho_m = {medidas.ancho_m}",
             f"largo_m = {medidas.largo_m}",
         ]
+        if medidas.limites_carriles_m is not None:
+            partes.append(f"limites_carriles_m = {list(medidas.limites_carriles_m)}")
+        if medidas.carriles_se_acercan is not None:
+            valores = ", ".join(str(v).lower() for v in medidas.carriles_se_acercan)
+            partes.append(f"carriles_se_acercan = [{valores}]")
+        if medidas.arcenes_m is not None:
+            partes.append(f"arcenes_m = {list(medidas.arcenes_m)}")
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text("\n".join(partes) + "\n", encoding="utf-8")
 
 
 def _validar(datos: dict[str, Any]) -> Escena:
-    _solo_claves(datos, {"nombre", "resolucion", "zona", "lineas", "calibracion"}, "la escena")
+    claves = {"nombre", "resolucion", "zona", "lineas", "calibracion", "limite_kmh"}
+    _solo_claves(datos, claves, "la escena")
     resolucion = _pareja(datos.get("resolucion"), "resolucion")
     if min(resolucion) < 1:
         raise ErrorEscena("«resolucion» debe ser [ancho, alto] en píxeles")
@@ -161,8 +180,11 @@ def _validar(datos: dict[str, Any]) -> Escena:
         except ErrorEscena as error:
             raise ErrorEscena(f"«{linea.nombre}»: {error}") from error
     calibracion = _calibracion(datos["calibracion"], resolucion) if "calibracion" in datos else None
+    limite = datos.get("limite_kmh")
+    if limite is not None and (type(limite) is not int or limite <= 0):
+        raise ErrorEscena("«limite_kmh» debe ser un número entero mayor que cero")
     nombre = _texto(datos.get("nombre"), "nombre")
-    return Escena(nombre, resolucion, puntos, validadas, calibracion)
+    return Escena(nombre, resolucion, puntos, validadas, calibracion, limite)
 
 
 def _linea(valor: Any, numero: int, resolucion: tuple[int, int]) -> Linea:
@@ -186,7 +208,9 @@ def _linea(valor: Any, numero: int, resolucion: tuple[int, int]) -> Linea:
 def _calibracion(valor: Any, resolucion: tuple[int, int]) -> Calibracion:
     if not isinstance(valor, dict):
         raise ErrorEscena("La calibración debe ser un bloque [calibracion]")
-    _solo_claves(valor, {"puntos_imagen", "ancho_m", "largo_m"}, "la calibración")
+    claves = {"puntos_imagen", "ancho_m", "largo_m", "limites_carriles_m"}
+    claves |= {"carriles_se_acercan", "arcenes_m"}
+    _solo_claves(valor, claves, "la calibración")
     puntos = valor.get("puntos_imagen")
     if not isinstance(puntos, list) or len(puntos) != 4:
         raise ErrorEscena("«puntos_imagen» necesita exactamente 4 puntos")
@@ -215,7 +239,31 @@ def _calibracion(valor: Any, resolucion: tuple[int, int]) -> Calibracion:
     medidas = [valor.get("ancho_m"), valor.get("largo_m")]
     if not all(_es_numero(m) and m > 0 for m in medidas):
         raise ErrorEscena("«ancho_m» y «largo_m» deben ser metros mayores que cero")
-    return Calibracion(tuple(esquinas), float(medidas[0]), float(medidas[1]))
+    limites = valor.get("limites_carriles_m")
+    if limites is not None:
+        if not isinstance(limites, list) or not all(map(_es_numero, limites)):
+            raise ErrorEscena("«limites_carriles_m» debe ser una lista de metros")
+        if sorted(set(limites)) != limites:
+            raise ErrorEscena("«limites_carriles_m» debe ir de menor a mayor")
+        limites = tuple(map(float, limites))
+    acercan = valor.get("carriles_se_acercan")
+    if acercan is not None:
+        if limites is None:
+            raise ErrorEscena("«carriles_se_acercan» necesita también «limites_carriles_m»")
+        if not isinstance(acercan, list) or any(type(v) is not bool for v in acercan):
+            raise ErrorEscena("«carriles_se_acercan» debe ser una lista de true o false")
+        if len(acercan) != len(limites) + 1:
+            raise ErrorEscena(f"«carriles_se_acercan» necesita {len(limites) + 1} valores")
+        acercan = tuple(acercan)
+    arcenes = valor.get("arcenes_m")
+    if arcenes is not None:
+        if not isinstance(arcenes, list) or len(arcenes) != 2 or not all(map(_es_numero, arcenes)):
+            raise ErrorEscena("«arcenes_m» debe tener dos números")
+        if arcenes[0] >= arcenes[1]:
+            raise ErrorEscena("«arcenes_m» debe ir de menor a mayor")
+        arcenes = (float(arcenes[0]), float(arcenes[1]))
+    ancho, largo = map(float, medidas)
+    return Calibracion(tuple(esquinas), ancho, largo, limites, acercan, arcenes)
 
 
 def _es_numero(valor: Any) -> bool:

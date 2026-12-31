@@ -64,6 +64,95 @@ class Resumen:
         return self.esperados is not None and self.fotogramas < self.esperados - 2
 
 
+@dataclass
+class Paso:
+    """Lo que se sabe después de analizar un fotograma."""
+
+    fotograma: np.ndarray
+    vehiculos: sv.Detections
+    nuevos: list[Cruce]
+    velocidades: dict[int, float]
+    posiciones: list[Posicion]
+    # Metros donde está lo que `FiltroInmoviles` no muestra: puede ser un vehículo averiado.
+    ocultos: list[tuple[float, float]] = field(default_factory=list)
+
+
+class Analizador:
+    """La cadena que comparten los vídeos y el directo: de un fotograma a vehículos medidos."""
+
+    def __init__(
+        self,
+        fps: float,
+        escena: Escena | None,
+        modelo: Tamano = "medium",
+        pixelar: bool = True,
+        con_saltos: bool = False,
+    ) -> None:
+        """`con_saltos` indica que pueden faltar fotogramas, como en el directo."""
+        self._fps = fps
+        self._con_saltos = con_saltos
+        # Umbral bajo a propósito: el seguidor aprovecha las detecciones dudosas y el pixelado
+        # debe cubrir todo lo posible.
+        self._detector = Detector(modelo, confianza=0.25)
+        self._seguidor = Seguidor(fps)
+        self._filtro = FiltroInmoviles()
+        self._pixelador = Pixelador() if pixelar else None
+        self._zona = ZonaCalzada(escena.zona) if escena else None
+        self._contador = Contador(escena.lineas, fps) if escena else None
+        self._calibrador = self._estimador = None
+        if escena and escena.calibracion:
+            self._calibrador = Calibrador(escena.calibracion)
+            self._estimador = EstimadorVelocidad(self._calibrador, fps)
+
+    def procesar(self, fotograma: np.ndarray, indice: int) -> Paso:
+        """`indice` es el número real del fotograma en el vídeo. Puede modificar el fotograma."""
+        detecciones = self._detector.detectar(fotograma)
+        seguidos = self._seguidor.actualizar(
+            detecciones[detecciones.class_id != PERSONA],
+            indice / self._fps if self._con_saltos else None,
+        )
+        vehiculos = self._filtro.filtrar(seguidos)
+        nuevos: list[Cruce] = []
+        if self._zona and self._contador:
+            vehiculos = self._zona.filtrar(vehiculos)
+            nuevos = self._contador.actualizar(
+                self._zona.filtrar(seguidos),
+                indice,
+                en_marcha=set(vehiculos.tracker_id.tolist()),
+            )
+        velocidades: dict[int, float] = {}
+        posiciones = []
+        apoyos = vehiculos.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
+        for identificador, (x, y) in zip(vehiculos.tracker_id, apoyos, strict=True):
+            id_, punto, metros = int(identificador), (float(x), float(y)), None
+            if self._calibrador and self._estimador and self._calibrador.contiene(punto):
+                metros = tuple(self._calibrador.a_metros(np.array([punto]))[0].tolist())
+                velocidad = self._estimador.actualizar(id_, punto, indice)
+                if velocidad is not None:
+                    velocidades[id_] = velocidad
+            posiciones.append(Posicion(indice, id_, punto, metros))
+        ocultos = []
+        if self._calibrador:
+            quietos = seguidos[~np.isin(seguidos.tracker_id, vehiculos.tracker_id)]
+            for x, y in quietos.get_anchors_coordinates(sv.Position.BOTTOM_CENTER):
+                if self._calibrador.contiene((float(x), float(y))):
+                    ocultos.append(tuple(self._calibrador.a_metros(np.array([(x, y)]))[0].tolist()))
+        # Se pixela aquí para que nadie pueda dibujar ni guardar un fotograma sin proteger.
+        if self._pixelador:
+            fotograma = self._pixelador.aplicar(fotograma, detecciones)
+        return Paso(fotograma, vehiculos, nuevos, velocidades, posiciones, ocultos)
+
+    @property
+    def cruces(self) -> list[Cruce]:
+        return self._contador.cruces if self._contador else []
+
+    def totales(self) -> dict[tuple[str, str], Counter[int]]:
+        return self._contador.totales() if self._contador else {}
+
+    def medianas(self) -> dict[int, float]:
+        return self._estimador.medianas() if self._estimador else {}
+
+
 def procesar_video(
     entrada: Path,
     salida: Path,
@@ -99,21 +188,10 @@ def procesar_video(
     if escena:
         escena.comprobar_resolucion(resolucion)
 
-    # Umbral bajo a propósito: el seguidor aprovecha las detecciones dudosas y el pixelado
-    # debe cubrir todo lo posible.
-    detector = Detector(modelo, confianza=0.25)
-    seguidor = Seguidor(float(info.fps))
-    filtro = FiltroInmoviles()
-    pixelador = Pixelador()
+    analizador = Analizador(float(info.fps), escena, modelo, pixelar)
     dibujante = Dibujante(resolucion, float(info.fps))
     if escena:
-        zona = ZonaCalzada(escena.zona)
-        contador = Contador(escena.lineas, float(info.fps))
         dibujante_conteo = DibujanteConteo(escena, resolucion, float(info.fps))
-    calibrador = estimador = None
-    if escena and escena.calibracion:
-        calibrador = Calibrador(escena.calibracion)
-        estimador = EstimadorVelocidad(calibrador, float(info.fps))
     mapa = MapaCalor(resolucion, float(info.fps)) if calor else None
     muestras: list[np.ndarray] = []
     # Sin saber la duración, una muestra cada 10 segundos.
@@ -134,31 +212,11 @@ def procesar_video(
     with principal as escritor, segundo_escritor as escritor_vertical:
         fotograma: np.ndarray | None = primero
         while fotograma is not None:
-            detecciones = detector.detectar(fotograma)
-            seguidos = seguidor.actualizar(detecciones[detecciones.class_id != PERSONA])
-            vehiculos = filtro.filtrar(seguidos)
-            if escena:
-                vehiculos = zona.filtrar(vehiculos)
-                nuevos = contador.actualizar(
-                    zona.filtrar(seguidos),
-                    resumen.fotogramas,
-                    en_marcha=set(vehiculos.tracker_id.tolist()),
-                )
-            velocidades = {}
-            apoyos = vehiculos.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
-            for identificador, (x, y) in zip(vehiculos.tracker_id, apoyos, strict=True):
-                id_, punto, metros = int(identificador), (float(x), float(y)), None
-                if calibrador and calibrador.contiene(punto):
-                    metros = tuple(calibrador.a_metros(np.array([punto]))[0].tolist())
-                    velocidad = estimador.actualizar(id_, punto, resumen.fotogramas)
-                    if velocidad is not None:
-                        velocidades[id_] = velocidad
-                resumen.posiciones.append(Posicion(resumen.fotogramas, id_, punto, metros))
+            paso = analizador.procesar(fotograma, resumen.fotogramas)
+            fotograma, vehiculos, velocidades = paso.fotograma, paso.vehiculos, paso.velocidades
+            resumen.posiciones += paso.posiciones
             if mapa:
                 mapa.acumular(vehiculos, resumen.fotogramas)
-            # Primero se pixela y después se dibuja, para no emborronar las etiquetas.
-            if pixelar:
-                fotograma = pixelador.aplicar(fotograma, detecciones)
             if mapa and resumen.fotogramas % cada == 0 and len(muestras) < FOTOGRAMAS_FONDO:
                 muestras.append(fotograma.copy())
             if vertical:
@@ -167,13 +225,13 @@ def procesar_video(
                 )
                 if escena:
                     imagen = conteo_vertical.dibujar(
-                        imagen, contador.totales(), {cruce.linea for cruce in nuevos}
+                        imagen, analizador.totales(), {cruce.linea for cruce in paso.nuevos}
                     )
                 escritor_vertical.escribir(imagen)
             fotograma = dibujante.dibujar(fotograma, vehiculos, velocidades)
             if escena:
-                cruzadas = {cruce.linea for cruce in nuevos}
-                fotograma = dibujante_conteo.dibujar(fotograma, contador.totales(), cruzadas)
+                cruzadas = {cruce.linea for cruce in paso.nuevos}
+                fotograma = dibujante_conteo.dibujar(fotograma, analizador.totales(), cruzadas)
             escritor.escribir(fotograma)
 
             resumen.fotogramas += 1
@@ -184,13 +242,12 @@ def procesar_video(
                 al_avanzar(resumen.fotogramas, total)
             fotograma = next(fotogramas, None)
     if escena:
-        resumen.cruces = contador.cruces
+        resumen.cruces = analizador.cruces
         resumen.totales = {
             clave: Counter({CLASES[tipo]: n for tipo, n in tipos.items()})
-            for clave, tipos in contador.totales().items()
+            for clave, tipos in analizador.totales().items()
         }
-    if estimador:
-        resumen.velocidad_por_id = estimador.medianas()
+    resumen.velocidad_por_id = analizador.medianas()
     if mapa:
         fondo = fondo_sin_trafico(muestras)
         for medida in ("paso", "permanencia"):

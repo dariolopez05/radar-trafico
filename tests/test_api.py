@@ -1,3 +1,4 @@
+import dataclasses
 import threading
 import time
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from radar import api
+from radar import api, directo
 from radar.almacen import Almacen
 from radar.api import Carpetas, crear_app
 from radar.conteo import Cruce
@@ -91,8 +92,8 @@ def test_csv_para_excel_en_espanol(cliente):
     assert respuesta.content.startswith(b"\xef\xbb\xbf")
     filas = respuesta.content.decode("utf-8-sig").splitlines()
     assert len(filas) == 21
-    assert filas[3] == "3,00;3;camión;principal;sube;1;63,0"
-    assert filas[5].endswith(";1;")
+    assert filas[3] == "3,00;3;camión;principal;sube;1;63,0;;;2,00;0,0;0,12;0,12"
+    assert filas[5].startswith("5,00;5;coche;principal;sube;1;;")
 
 
 def test_el_video_se_puede_adelantar(cliente):
@@ -184,3 +185,79 @@ def test_rechaza_peticiones_de_otras_webs(cliente):
 
 def test_sirve_el_panel(cliente):
     assert "panel" in cliente.get("/").text
+
+
+def test_situacion_y_recorrido(cliente):
+    assert cliente.get("/api/analisis/1/situacion?segundo=0.12").json() == [
+        {"vehiculo": 3, "x": 1.0, "y": 2.0}
+    ]
+    (punto,) = cliente.get("/api/analisis/1/vehiculos/3").json()
+    assert (punto["segundo"], punto["distancia_m"], punto["velocidad_kmh"]) == (0.12, 1.0, None)
+    assert cliente.get("/api/analisis/1/vehiculos/99").status_code == 404
+
+
+class DirectoFalso:
+    def __init__(self, camara, escena):
+        self.camara, self.activo = camara, True
+
+    def situacion(self, visita=True):
+        return directo.Situacion(
+            self.camara.id, "en_directo", None, 1, 12.5, {"sube": 0}, [], [], ()
+        )
+
+    def imagen(self):
+        self.activo = False
+        return 1, b"jpeg"
+
+    def parar(self, espera=None):
+        self.activo = False
+
+
+@pytest.fixture
+def con_camara(carpetas, monkeypatch):
+    rutas = dataclasses.replace(carpetas, camaras=carpetas.videos.parent / "camaras.toml")
+    campos = ["nombre", "url", "escena", "autor", "licencia", "enlace"]
+    lineas = ['id = "calle"', *(f'{c} = "calle"' for c in campos)]
+    rutas.camaras.write_text("[[camaras]]\n" + "\n".join(lineas))
+    monkeypatch.setattr(api, "Directo", DirectoFalso)
+    return rutas
+
+
+def test_directo_y_analisis_no_coinciden(con_camara):
+    def procesar(video, escena, salida, _, avisar, almacen):
+        while True:
+            avisar(1, None)
+            time.sleep(0.005)
+
+    video = {"video": "calle.mp4", "escena": "calle"}
+    with TestClient(crear_app(con_camara, procesar), base_url="http://127.0.0.1") as cliente:
+        assert cliente.get("/api/directo").json() is None
+        assert cliente.get("/api/directo/video").status_code == 404
+        assert cliente.post("/api/directo", json={"camara": "http://malo"}).status_code == 404
+        assert cliente.post("/api/directo", json={"camara": "calle"}).status_code == 202
+        assert cliente.post("/api/directo", json={"camara": "calle"}).status_code == 409
+        assert cliente.post("/api/analisis", json=video).status_code == 409
+        assert cliente.delete("/api/directo").status_code == 202
+        assert cliente.post("/api/analisis", json=video).status_code == 202
+        assert cliente.post("/api/directo", json={"camara": "calle"}).status_code == 409
+        cliente.delete("/api/trabajo")
+
+
+def test_el_directo_llega_como_imagenes(con_camara):
+    with TestClient(crear_app(con_camara), base_url="http://127.0.0.1") as cliente:
+        cliente.post("/api/directo", json={"camara": "calle"})
+        respuesta = cliente.get("/api/directo/video")
+        assert b"Content-Type: image/jpeg\r\n\r\njpeg" in respuesta.content
+
+
+def test_el_limite_sale_de_la_escena_del_analisis(cliente, carpetas):
+    assert cliente.get("/api/analisis/1").json()["limite_kmh"] is None
+    (carpetas.escenas / "via.toml").write_text(
+        ESCENA.replace("[[lineas]]", "limite_kmh = 80\n[[lineas]]")
+    )
+    almacen = Almacen(carpetas.base_datos)
+    for escena, limite in (("via", 80), ("calle", None), ("borrada", None)):
+        numero = almacen.guardar(
+            resumen(), Path("calle.mp4"), Path(f"escenas/{escena}.toml"), "medium", None
+        )
+        assert cliente.get(f"/api/analisis/{numero}").json()["limite_kmh"] == limite

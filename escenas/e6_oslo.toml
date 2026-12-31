@@ -1,5 +1,7 @@
 nombre = "e6_oslo"
 resolucion = [800, 600]
+# Límite oficial en este tramo, según la base de datos de carreteras de Noruega (NVDB).
+limite_kmh = 80
 # Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
 zona = [[0, 390], [280, 285], [425, 220], [545, 145], [622, 145], [595, 210], [535, 310], [435, 440], [330, 600], [0, 600]]
 
@@ -18,3 +20,9 @@ sentidos = ["se aleja", "se acerca"]
 puntos_imagen = [[351.4, 235.9], [603.6, 247.7], [480.7, 433.3], [66.1, 365.7]]
 ancho_m = 25.5
 largo_m = 36.0
+# Medidos con los 305 vehículos de `e6_oslo.mp4`. El directo los necesita desde el primer coche.
+limites_carriles_m = [9.8, 14.8, 18.4]
+# De izquierda a derecha, si el tráfico de cada carril viene hacia la cámara.
+carriles_se_acercan = [true, true, false, false]
+# Hasta dónde llega el arcén izquierdo y dónde empieza el derecho, por el apoyo de la caja.
+arcenes_m = [6.0, 22.6]

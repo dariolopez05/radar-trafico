@@ -1,0 +1,11 @@
+nombre = "e6_karlshus"
+resolucion = [1024, 576]
+# Contorno de la calzada. Lo que queda fuera no se muestra ni se cuenta.
+zona = [[0, 285], [850, 112], [895, 130], [480, 576], [0, 576]]
+
+[[lineas]]
+nombre = "principal"
+inicio = [320, 215]
+fin = [735, 350]
+# Yendo de inicio a fin: cruce hacia la izquierda y cruce hacia la derecha.
+sentidos = ["se aleja", "se acerca"]
